@@ -46,6 +46,7 @@ $(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_ATBM6162U,atbm6162u,usb))
 $(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_ATBM6441,atbm6441_wifi_sdio,sdio))
 $(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_ATBM6461,atbm6461_wifi_sdio,sdio))
 $(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_ATK9,atk9,usb))
+$(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_BCM43362,brcmfmac,sdio))
 $(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_BCM43438,bcmdhd,sdio))
 $(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_BCMDHD_AP6214A,bcmdhd,sdio))
 $(eval $(call WIFI_ADD_DRIVER,BR2_PACKAGE_WIFI_HI3881,hi3881,sdio))
@@ -135,8 +136,10 @@ endif
 WIFI_SDIO_SET_GPIO_FLAG := 0
 WIFI_SDIO_RETURN_EARLY_FLAG := 0
 WIFI_SDIO_UNSUPPORTED_FLAG := 0
+WIFI_SDIO_SHARED_GMAC_FLAG := $(if $(BR2_PACKAGE_WIFI_SDIO_SHARED_GMAC),1,0)
 
 WIFI_MODULE_IS_SDIO_FLAG := $(if $(filter sdio,$(WIFI_INTERFACE)),1,0)
+WIFI_MODULE_IS_HOST_ENUMERATED_FLAG := $(if $(filter usb pcie,$(WIFI_INTERFACE)),1,0)
 
 ifeq ($(WIFI_MODULE_IS_SDIO_FLAG),1)
 	ifneq ($(filter $(SOC_FAMILY),t23 t31),)
@@ -155,15 +158,17 @@ endif
 WIFI_TEMPLATE_VARS = \
 	--var WLAN_MODULE=$(WLAN_MODULE) \
 	--var WLAN_MODULE_NAME=$(WLAN_MODULE_NAME) \
-	--var WLAN_MODULE_OPTS=$(WLAN_MODULE_OPTS) \
+	--var "WLAN_MODULE_OPTS=$(strip $(WLAN_MODULE_OPTS))" \
 	--var SOC_FAMILY=$(SOC_FAMILY) \
 	--var SOC_MODEL=$(SOC_MODEL) \
 	--var WIFI_MODULE_IS_SDIO=$(WIFI_MODULE_IS_SDIO_FLAG) \
+	--var WIFI_MODULE_IS_HOST_ENUMERATED=$(WIFI_MODULE_IS_HOST_ENUMERATED_FLAG) \
 	--var WIFI_ATBM6441=$(WIFI_IS_ATBM6441_FLAG) \
 	--var WIFI_ATBM6461=$(WIFI_IS_ATBM6461_FLAG) \
 	--var WIFI_SDIO_SET_GPIO=$(WIFI_SDIO_SET_GPIO_FLAG) \
 	--var WIFI_SDIO_RETURN_EARLY=$(WIFI_SDIO_RETURN_EARLY_FLAG) \
 	--var WIFI_SDIO_UNSUPPORTED=$(WIFI_SDIO_UNSUPPORTED_FLAG) \
+	--var WIFI_SDIO_SHARED_GMAC=$(WIFI_SDIO_SHARED_GMAC_FLAG) \
 	--var WIFI_IS_HI3881=$(WIFI_IS_HI3881_FLAG) \
 	--var WIFI_FAMILY_AIC=$(WIFI_IS_FAMILY_AIC_FLAG) \
 	--var WIFI_FAMILY_ATBM=$(WIFI_IS_FAMILY_ATBM_FLAG) \
@@ -184,6 +189,21 @@ define WIFI_INSTALL_TARGET_CMDS
 	$(WIFI_TEMPLATE_PYTHON) $(WIFI_TEMPLATE_RENDERER) --template $(WIFI_PKGDIR)/files/S36wireless.in \
 		--output $(TARGET_DIR)/etc/init.d/S36wireless $(WIFI_TEMPLATE_VARS)
 	chmod 0755 $(TARGET_DIR)/etc/init.d/S36wireless
+
+	# USB/PCIe radios enumerate on their own before the streamer starts.
+	# Load the driver in the early module phase so the radio boots its
+	# firmware while the ISP is still idle; under the running pipeline its
+	# loader loses the bus and loops.
+	if [ -n "$(filter usb pcie,$(WIFI_INTERFACE))" ] && \
+	   [ -n "$(WLAN_MODULE_NAME)" ]; then \
+		$(INSTALL) -d $(TARGET_DIR)/etc/modules.d; \
+		echo "$(WLAN_MODULE_NAME) $(WLAN_MODULE_OPTS)" > \
+			$(TARGET_DIR)/etc/modules.d/05-wifi; \
+	fi
+
+	# mdev starts the wireless stack when wlan0 appears after boot
+	$(INSTALL) -D -m 0755 $(WIFI_PKGDIR)/files/wlan0.mdev \
+		$(TARGET_DIR)/usr/lib/mdev/wlan0
 
 	# WPA supplicant script (runs before network, so DHCP can get a lease)
 	sed -e 's,@WLAN_STA_NETDEV@,$(WIFI_STA_NETDEV),g' \
