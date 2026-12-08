@@ -424,6 +424,13 @@ DATA_BIN_SIZE_ALIGNED = $(shell echo $$((($(DATA_BIN_SIZE) + $(ALIGN_BLOCK) - 1)
 U_BOOT_PARTITION_SIZE := $(shell echo $$(($(U_BOOT_SIZE_KB) * 1024)))
 UB_ENV_PARTITION_SIZE := $(shell echo $$(($(UB_ENV_SIZE_KB) * 1024)))
 BACKUP_PARTITION_SIZE := $(shell echo $$(($(BACKUP_SIZE_KB) * 1024)))
+UB_ENV_IMAGE_SIZE := $(UB_ENV_PARTITION_SIZE)
+ifeq ($(THINGINO_UBOOT_VERSION_TAG),2013-07)
+ifeq ($(filter y,$(BR2_THINGINO_FLASH_NAND) $(BR2_PACKAGE_THINGINO_KOPT_MMC0_BOOT)),)
+# The legacy SPI NOR backend uses CONFIG_ENV_SIZE from isvp_common.h.
+UB_ENV_IMAGE_SIZE := 0x8000
+endif
+endif
 ifeq ($(KERNEL_VERSION),7.4)
 # Mainline with thingino's options is ~2 MB of LZMA uImage: no 1600 KiB fit.
 KERNEL_PARTITION_SIZE := 2359296  # 2304KB

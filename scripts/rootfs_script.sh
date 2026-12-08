@@ -22,14 +22,18 @@ sed -i "/^127.0.1.1/c127.0.1.1\t$HOSTNAME" ${TARGET_DIR}/etc/hosts
 if grep -q "^BR2_THINGINO_FLASH_NAND=y" "$BR2_CONFIG"; then
 	printf '/dev/ubi0:uboot-env 0x0 0x10000 0x10000\n' >"${TARGET_DIR}/etc/fw_env.config"
 elif grep -q "^BR2_THINGINO_FLASH_NOR=y" "$BR2_CONFIG" &&
-	grep -q "^BR2_THINGINO_UBOOT_VERSION_2026_10=y" "$BR2_CONFIG" &&
 	! grep -q "^BR2_PACKAGE_THINGINO_KOPT_MMC0_BOOT=y" "$BR2_CONFIG"; then
-	printf '/dev/mtd1 0x0 0x10000\n' >"${TARGET_DIR}/etc/fw_env.config"
+	if grep -q "^BR2_THINGINO_UBOOT_VERSION_2013_07=y" "$BR2_CONFIG"; then
+		# Let fw_setenv get the erase size from the kernel's MTD driver.
+		printf '/dev/mtd1 0x0 0x8000\n' >"${TARGET_DIR}/etc/fw_env.config"
+	elif grep -q "^BR2_THINGINO_UBOOT_VERSION_2026_10=y" "$BR2_CONFIG"; then
+		printf '/dev/mtd1 0x0 0x10000\n' >"${TARGET_DIR}/etc/fw_env.config"
+	fi
 fi
 
 # Mainline's NOR erases in 64 KiB blocks; a 32 KiB erase there fails.
 if grep -q "^KERNEL_VERSION_7=y" "$BR2_CONFIG"; then
-	sed -i 's/ 0x8000$/ 0x10000/' "${TARGET_DIR}/etc/fw_env.config"
+	sed -i -E 's/^(\S+\s+\S+\s+\S+)\s+0x8000$/\1 0x10000/' "${TARGET_DIR}/etc/fw_env.config"
 fi
 
 cd $BR2_EXTERNAL
