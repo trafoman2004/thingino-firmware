@@ -13,7 +13,7 @@ on:
           - ciao
           - figata
           - master
-          - debug-tmi8152-env
+          - debug-tmi8152-kernel
       tg_disabled:
         type: boolean
         description: 'Disable Telegram notifications'
@@ -140,7 +140,7 @@ jobs:
           fetch-depth: "1"
 
       - name: Create release tag
-        if: inputs.branch != 'debug-tmi8152-env'
+        if: inputs.branch != 'debug-tmi8152-kernel'
         continue-on-error: true
         run: |
           TAG_NAME="${{ env.TAG_NAME }}"
@@ -152,7 +152,7 @@ jobs:
           fi
 
       - name: Create release
-        if: inputs.branch != 'debug-tmi8152-env'
+        if: inputs.branch != 'debug-tmi8152-kernel'
         continue-on-error: true
         run: |
           TAG_NAME="${{ env.TAG_NAME }}"
@@ -193,7 +193,7 @@ jobs:
           fetch-depth: "1"
 
       - name: Send build start notification via Telegram
-        if: inputs.branch != 'debug-tmi8152-env' && env.TG_DISABLED == 'false'
+        if: inputs.branch != 'debug-tmi8152-kernel' && env.TG_DISABLED == 'false'
         run: |
           if [[ "${{ github.event.inputs.tg_scratch }}" == 'true' ]]; then
             TG_CHANNEL=${{ env.TG_CHANNEL_SCRATCH }}
@@ -233,7 +233,7 @@ jobs:
       - name: Generate device matrix
         id: set-matrix
         run: |
-          if [[ "${{ inputs.branch }}" == 'debug-tmi8152-env' ]]; then
+          if [[ "${{ inputs.branch }}" == 'debug-tmi8152-kernel' ]]; then
             CONFIGS=mercusys_mc510_t23n_sc3332_wq9001
           elif [[ -n "${{ github.event.inputs.board_list }}" ]]; then
             CONFIGS=$(echo "${{ github.event.inputs.board_list }}" | tr ',' '\n')
@@ -254,8 +254,6 @@ jobs:
     needs: [generate-matrix, notify-begin, prepare-release]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    env:
-      KERNEL_HASH: ${{ inputs.branch == 'debug-tmi8152-env' && 'cb36bc519d40a1d513605859d0eaa23d492a7595' || '' }}
     outputs:
       GIT_HASH: ${{ steps.env.outputs.git_hash }}
       TAG_NAME: ${{ steps.env.outputs.tag_name }}
@@ -356,14 +354,14 @@ jobs:
           echo "directories"
 
       - name: Build firmware
-        if: inputs.branch == 'debug-tmi8152-env' || github.event.inputs.debug_enabled != 'true'
+        if: inputs.branch == 'debug-tmi8152-kernel' || github.event.inputs.debug_enabled != 'true'
         run: |
           BOARD=${{ matrix.thingino-version }} make fast WORKFLOW=1
           TIME=$(date -d @${SECONDS} +%M:%S)
           echo "TIME=${TIME}" >> ${GITHUB_ENV}
 
       - name: Generate debug dummy firmware for workflow testing
-        if: inputs.branch != 'debug-tmi8152-env' && github.event.inputs.debug_enabled == 'true'
+        if: inputs.branch != 'debug-tmi8152-kernel' && github.event.inputs.debug_enabled == 'true'
         run: |
           DYNAMIC_PART="${{ matrix.thingino-version }}"
           mkdir -p ${GITHUB_WORKSPACE}/output/${{ github.event.inputs.branch }}/${DYNAMIC_PART}/images/
@@ -407,10 +405,12 @@ jobs:
           fi
 
       - name: Verify MC510 environment and flash layout
-        if: inputs.branch == 'debug-tmi8152-env'
+        if: inputs.branch == 'debug-tmi8152-kernel'
         run: |
           python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import os
+          import hashlib
+          import json
           import re
           import subprocess
           import zlib
@@ -419,9 +419,14 @@ jobs:
           full_image = Path(os.environ['FULL_FW'])
           images = full_image.parent
           output = images.parent
-          kernel = os.environ['KERNEL_HASH']
+          kernel = '3.10.14'
           config = (output / '.config').read_text().splitlines()
-          assert f'BR2_LINUX_KERNEL_CUSTOM_REPO_VERSION="{kernel}"' in config
+          assert 'BR2_LINUX_KERNEL_CUSTOM_VERSION=y' in config
+          assert f'BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="{kernel}"' in config
+          assert 'BR2_LINUX_KERNEL_CUSTOM_GIT=y' not in config
+          source = output / 'build' / f'linux-{kernel}'
+          assert (source / 'Module.symvers').stat().st_size > 0
+          assert (source / 'include/linux/compiler-gcc16.h').is_file()
           assert 'BR2_THINGINO_UBOOT_VERSION_2013_07=y' in config
           firmware = full_image.read_bytes()
           env = (images / 'u-boot-env.bin').read_bytes()
@@ -444,6 +449,21 @@ jobs:
           assert [name for _, name in sizes[4:]] == ['rootfs', 'data']
           assert int(variables[b'kern_addr'], 0) == 0x70000
           assert int(variables[b'kern_size'], 0) == 1600 * 1024
+
+          unsquashfs = output / 'host/bin/unsquashfs'
+          board = json.loads(subprocess.check_output([unsquashfs, '-cat', images / 'rootfs.squashfs', 'etc/thingino.json']))
+          assert board['motors']['steps_tilt'] == 4200
+          release = (source / 'include/config/kernel.release').read_text().strip()
+          listing = subprocess.check_output([unsquashfs, '-ls', images / 'rootfs.squashfs'], text=True)
+          for name in ('motor.ko', 'tmi8152_spi_dev.ko'):
+              paths = [line.removeprefix('squashfs-root/') for line in listing.splitlines()
+                       if line.endswith('/' + name) and line.startswith('squashfs-root/')]
+              assert len(paths) == 1 and f'/modules/{release}/' in paths[0], paths
+              module = subprocess.check_output([unsquashfs, '-cat', images / 'rootfs.squashfs', paths[0]])
+              assert b'vermagic=' + release.encode() + b' ' in module, name
+              print(f'{name} SHA256 `{hashlib.sha256(module).hexdigest()}`')
+          print(f'Firmware SHA256 `{hashlib.sha256(firmware).hexdigest()}`')
+          print(f'uImage SHA256 `{hashlib.sha256((images / "uImage").read_bytes()).hexdigest()}`')
 
           print(f'Kernel `{kernel}`. Environment CRC32 `0x{crc:08x}`. `gpio_default={gpio.decode()}`.')
           print('\n| Partição | Offset | Tamanho |\n| --- | ---: | ---: |')
@@ -483,16 +503,16 @@ jobs:
             ${{ env.FULL_FW_SHA }}
 
       - name: Post compiled firmware artifacts to release
-        if: inputs.branch != 'debug-tmi8152-env'
+        if: inputs.branch != 'debug-tmi8152-kernel'
         run: gh release upload "$TAG_NAME" "$FULL_FW" "$FULL_FW_SHA" --clobber
 
       - name: Package binaries for notification
-        if: inputs.branch != 'debug-tmi8152-env'
+        if: inputs.branch != 'debug-tmi8152-kernel'
         run: |
           7z a -t7z -mx=9 -mmt=on /tmp/thingino-${{ matrix.thingino-version }}.7z ${{ env.FULL_FW }} ${{ env.FULL_FW_SHA }}
 
       - name: Send firmware completion notifications with attachment
-        if: inputs.branch != 'debug-tmi8152-env' && env.TG_DISABLED == 'false' && env.FULL_FW
+        if: inputs.branch != 'debug-tmi8152-kernel' && env.TG_DISABLED == 'false' && env.FULL_FW
         run: |
           if [[ "${{ github.event.inputs.tg_scratch }}" == 'true' ]]; then
             TG_CHANNEL=${{ env.TG_CHANNEL_SCRATCH }}
@@ -503,7 +523,7 @@ jobs:
           fi
 
       - name: Send error notification
-        if: failure() && inputs.branch != 'debug-tmi8152-env' && env.TG_DISABLED == 'false'
+        if: failure() && inputs.branch != 'debug-tmi8152-kernel' && env.TG_DISABLED == 'false'
         run: |
           if [[ "${{ github.event.inputs.tg_scratch }}" == 'true' ]]; then
             TG_CHANNEL=${{ env.TG_CHANNEL_SCRATCH }}
@@ -514,7 +534,7 @@ jobs:
   finalize-release:
     needs: [buildroot, prepare-release, check-updates]
     runs-on: ubuntu-26.04
-    if: always() && inputs.branch != 'debug-tmi8152-env' && needs.check-updates.outputs.should_build == 'true'
+    if: always() && inputs.branch != 'debug-tmi8152-kernel' && needs.check-updates.outputs.should_build == 'true'
     steps:
       - name: Set timezone
         run: |
@@ -595,7 +615,7 @@ jobs:
   notify-completion:
     needs: [finalize-release, notify-begin]
     runs-on: ubuntu-26.04
-    if: always() && inputs.branch != 'debug-tmi8152-env' && needs.check-updates.outputs.should_build == 'true'
+    if: always() && inputs.branch != 'debug-tmi8152-kernel' && needs.check-updates.outputs.should_build == 'true'
     steps:
       - name: Set timezone
         run: |
