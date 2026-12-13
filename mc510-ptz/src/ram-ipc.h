@@ -5,7 +5,7 @@
 #include <poll.h>
 
 #define RAM_SOCKET "/run/mc510-ptz/motor.sock"
-enum { LEASE_MS = 750, MAX_AGE_MS = 350, MIN_SPEED = 50, MAX_SPEED = 1000 };
+enum { LEASE_MS = 750, MAX_AGE_MS = 600, MIN_SPEED = 50, MAX_SPEED = 1000 };
 
 struct ram_request {
   int64_t created;

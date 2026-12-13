@@ -27,15 +27,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends squashfs-tools qemu-user shellcheck
       - name: Check shell scripts
         run: shellcheck mc510-ptz/build.sh mc510-ptz/ram/*.sh
-      - name: Build three MIPS executables, check ELF and exercise SOAP
+      - name: Build only motors-daemon, check ELF and exercise timing in QEMU
         run: |
           set -o pipefail
-          make -C mc510-ptz MOTORS_FORK=Lu-Fi WS=0 WS_TLS=0 2>&1 | tee "$RUNNER_TEMP/build.log"
-          cp "$RUNNER_TEMP/build.log" mc510-ptz/build/dist/
-          cp .github/workflows/mc510-ptz-ram.yml mc510-ptz/build/dist/source/
+          make -C mc510-ptz daemon MOTORS_FORK=Lu-Fi WS=0 WS_TLS=0
+          cd mc510-ptz/build/dist/ram
+          echo '### SHA-256' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum motors-daemon >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: mc510-ptz-ram
-          path: mc510-ptz/build/dist/
+          name: mc510-motors-daemon-600ms
+          path: mc510-ptz/build/dist/ram/motors-daemon
           if-no-files-found: error
           retention-days: 30

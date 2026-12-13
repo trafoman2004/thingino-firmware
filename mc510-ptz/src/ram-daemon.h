@@ -71,6 +71,19 @@ static int bounded_delta(int v, int pos, int limit) {
   return (v < 0 ? -1 : 1) * (span < room ? span : room);
 }
 
+static int stale_request(const char *reason, int64_t created, int64_t now) {
+  /* Subtract unsigned magnitudes so even malformed IPC timestamps can be logged. */
+  bool future = created > now;
+  uint64_t age = future ? (uint64_t)created - (uint64_t)now
+                        : (uint64_t)now - (uint64_t)created;
+  fprintf(stderr, "PTZ ESTALE reason=%s age_ms=%s%llu.%03u max_age_ms=%d "
+                  "created_us=%lld now_us=%lld barrier_us=%lld\n",
+          reason, future ? "-" : "", (unsigned long long)(age / 1000),
+          (unsigned)(age % 1000), MAX_AGE_MS, (long long)created,
+          (long long)now, (long long)barrier);
+  return ESTALE;
+}
+
 static int dispatch_ram(const struct ram_request *r, struct motor_message *m) {
   if (r->op == 'q')
     disarmed = true;
@@ -105,9 +118,12 @@ static int dispatch_ram(const struct ram_request *r, struct motor_message *m) {
   }
 
   int64_t now = now_us();
-  if (r->created <= barrier || r->created > now ||
-      now - r->created > MAX_AGE_MS * 1000)
-    return ESTALE;
+  if (r->created <= barrier)
+    return stale_request("barrier", r->created, now);
+  if (r->created > now)
+    return stale_request("future", r->created, now);
+  if (now - r->created > MAX_AGE_MS * 1000)
+    return stale_request("too_old", r->created, now);
   int64_t end = r->created + (vector ? r->timeout : ABS_MS) * 1000;
   if (end <= now)
     return ETIMEDOUT;

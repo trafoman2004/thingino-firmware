@@ -1,5 +1,7 @@
 # MC510 • ensaio PTZ em RAM
 
+**Atualização de 600 ms.** O artefato atual do Actions contém somente `motors-daemon`. Para uma sessão experimental já ativa, siga [Troca do daemon e reversão em RAM](TROCA-DAEMON.md). O roteiro abaixo descreve o [pacote inicial de três executáveis](https://github.com/trafoman2004/thingino-firmware/actions/runs/49045689657) e a instalação inicial.
+
 **Uso experimental em bancada. A validação física está pendente.** O objetivo é medir a resposta do TMI8152 sem instalar outro firmware. O pacote funciona exclusivamente com o módulo já carregado. Não o use para inicializar a câmera.
 
 ## Decisão antes de começar

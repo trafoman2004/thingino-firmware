@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 export LC_ALL=C
+mode=${1:-all}
+case "$mode" in
+	all | daemon) ;;
+	*) exit 2 ;;
+esac
 src=$(pwd -P)
 work=${BUILD_DIR:-"$src/build"}
 mkdir -p "$work"
@@ -23,38 +28,60 @@ tag=https://github.com/WLTB-Gino/thingino-firmware/releases/download/mc510-profi
 fetch base.bin "$tag/$asset"
 fetch toolchain.tgz https://github.com/themactep/thingino-firmware/releases/download/toolchain-x86_64/thingino-toolchain-x86_64_xburst1_uclibc_gcc16-linux-mipsel.tar.gz
 fetch motors.tgz "https://codeload.github.com/$MOTORS_FORK/thingino-motors/tar.gz/$MOTORS_REV"
-fetch onvif.tgz "https://codeload.github.com/themactep/thingino-onvif/tar.gz/$ONVIF_REV"
 fetch driver.tgz https://codeload.github.com/sstepansky/tmi8152-spi-dev/tar.gz/4d5a666b77bc2af57cd00af20a088107c60d017e
 fetch jct.tgz https://codeload.github.com/themactep/jct/tar.gz/refs/tags/v1.2.1
-fetch mbed.tgz https://codeload.github.com/Mbed-TLS/mbedtls/tar.gz/refs/tags/mbedtls-3.6.7
-fetch mxml.tgz https://github.com/michaelrsweet/mxml/releases/download/v4.0.4/mxml-4.0.4.tar.gz
-sha256sum -c "$src/sources.sha256"
+archives="toolchain motors jct driver"
+if [ "$mode" = daemon ]; then
+	grep -E '  (base\.bin|(toolchain|motors|jct|driver)\.tgz)$' "$src/sources.sha256" >daemon.inputs
+	test "$(wc -l <daemon.inputs)" -eq 5
+	sha256sum -c daemon.inputs
+else
+	fetch onvif.tgz "https://codeload.github.com/themactep/thingino-onvif/tar.gz/$ONVIF_REV"
+	fetch mbed.tgz https://codeload.github.com/Mbed-TLS/mbedtls/tar.gz/refs/tags/mbedtls-3.6.7
+	fetch mxml.tgz https://github.com/michaelrsweet/mxml/releases/download/v4.0.4/mxml-4.0.4.tar.gz
+	sha256sum -c "$src/sources.sha256"
+	archives="$archives onvif mbed mxml"
+fi
 unsquashfs -no-xattrs -o 1966080 -d base base.bin
 grep -F 'gino/mercusys-mc510-profile+add644e,' base/etc/os-release
-for name in toolchain motors onvif jct mbed mxml driver; do
+for name in $archives; do
 	mkdir "$name"
 	tar xzf "$name.tgz" --strip-components=1 -C "$name"
 done
-for tree in motors onvif; do
-	patch -d "$tree" -p1 --fuzz=0 <"$src/patches/$tree.patch"
-done
+patch -d motors -p1 --fuzz=0 <"$src/patches/motors.patch"
 cross=$work/toolchain/bin/mipsel-linux-
-inc="-I$work/jct/src -I$work/mbed/include -I$src/src"
+inc="-I$work/jct/src -I$src/src"
 libs="-L$work/base/lib -Wl,-rpath-link,$work/base/lib -Wl,-z,max-page-size=4096 -Wl,--gc-sections"
+ram=$dest/ram
+motor_target=all
+if [ "$mode" = daemon ]; then
+	motor_target=motor-daemon
+	mkdir "$ram"
+else
+	cp -R "$src/ram" "$dest/"
+fi
+make -C motors -j2 "$motor_target" WS="$WS" WS_TLS="$WS_TLS" MC510_RAM=1 CROSS_COMPILE="$cross" \
+	CFLAGS="-Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections -DMOTORS_BUILD_VERSION='\"c257c2d-mc510-ram\"' $inc" LDFLAGS="$libs -s"
+install -m 755 motors/motor-daemon "$ram/motors-daemon"
+"${cross}gcc" -Wall -Wextra -Werror -fPIC -shared -Idriver "$src/tests/driver.c" -o mock.so
+if [ "$mode" = daemon ]; then
+	python3 "$src/tests/elf.py" base "$ram" --daemon
+	python3 -u "$src/tests/age.py" base "$ram/motors-daemon" mock.so
+	(cd "$ram" && sha256sum motors-daemon)
+	exit 0
+fi
+
+patch -d onvif -p1 --fuzz=0 <"$src/patches/onvif.patch"
+inc="$inc -I$work/mbed/include"
 (
 	cd mxml
 	CC="${cross}gcc" AR="${cross}ar" RANLIB="${cross}ranlib" ./configure --host=mipsel-linux --disable-shared --enable-static
 	make -j2 libmxml4.a
 )
-make -C motors -j2 WS="$WS" WS_TLS="$WS_TLS" MC510_RAM=1 CROSS_COMPILE="$cross" \
-	CFLAGS="-Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections -DMOTORS_BUILD_VERSION='\"c257c2d-mc510-ram\"' $inc" LDFLAGS="$libs -s"
 make -C onvif -j2 onvif_simple_server HAVE_MBEDTLS=y CC="${cross}gcc $inc $libs" STRIP="${cross}strip" MXML_CFLAGS="-I$work/mxml" MXML_LIBS="$work/mxml/libmxml4.a -lm"
-cp -R "$src/ram" "$dest/"
-ram=$dest/ram
 chmod 700 "$ram"
 chmod 755 "$ram"/*.sh
 install -m 755 motors/motor "$ram/motors"
-install -m 755 motors/motor-daemon "$ram/motors-daemon"
 install -m 755 onvif/onvif_simple_server "$ram/onvif.cgi"
 (
 	cd base
@@ -68,7 +95,6 @@ install -m 755 onvif/onvif_simple_server "$ram/onvif.cgi"
 )
 python3 "$src/tests/elf.py" base "$ram" >"$dest/ELF.txt"
 cat "$dest/ELF.txt"
-"${cross}gcc" -Wall -Wextra -Werror -fPIC -shared -Idriver "$src/tests/driver.c" -o mock.so
 if ! python3 -u "$src/tests/exercise.py" base "$ram" mock.so >"$dest/QEMU.txt" 2>&1; then
 	cat "$dest/QEMU.txt"
 	exit 1

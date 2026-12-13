@@ -5,7 +5,7 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
-root, ram = map(Path, sys.argv[1:])
+root, ram = map(Path, sys.argv[1:3])
 
 def inspect(file, *args):
     return sp.check_output(['readelf','-W',*args,file], text=True)
@@ -36,7 +36,10 @@ def abi(file):
         k in l for k in ['Class:', 'Data:', 'Machine:', 'Flags:', 'ABI Version:',
                          'FP ABI:', 'ISA:', 'GPR size:', 'CPR1 size:', 'program interpreter:'])]
 
-for path in ('usr/bin/motors','usr/bin/motors-daemon','var/www/onvif/onvif.cgi'):
+paths = ('usr/bin/motors', 'usr/bin/motors-daemon', 'var/www/onvif/onvif.cgi')
+if sys.argv[3:] == ['--daemon']:
+    paths = ('usr/bin/motors-daemon',)
+for path in paths:
     original=root/path
     new=ram/original.name
     print(new.name,hashlib.sha256(new.read_bytes()).hexdigest(),new.stat().st_size,'bytes')

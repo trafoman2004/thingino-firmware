@@ -12,6 +12,9 @@ $(error WebSocket is excluded from the MC510 test)
 endif
 ONVIF_REV := 2b65ea09b58779584f8d0f6fba3cea944d304907
 export MOTORS_FORK MOTORS_REV ONVIF_REV WS WS_TLS
-.PHONY: all
+.PHONY: all daemon
 all:
 	sh ./build.sh
+
+daemon:
+	sh ./build.sh daemon
