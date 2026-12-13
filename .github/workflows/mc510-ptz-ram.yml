@@ -1,0 +1,41 @@
+name: MC510 PTZ em RAM
+on:
+  push:
+    branches: [mc510-ptz-ram]
+    paths:
+      - 'mc510-ptz/**'
+      - '.github/workflows/mc510-ptz-ram.yml'
+      - 'package/thingino-motors/Config.in'
+      - 'package/thingino-motors/thingino-motors.mk'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  userspace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Install host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends squashfs-tools qemu-user shellcheck
+      - name: Check shell scripts
+        run: shellcheck mc510-ptz/build.sh mc510-ptz/ram/*.sh
+      - name: Build three MIPS executables, check ELF and exercise SOAP
+        run: |
+          set -o pipefail
+          make -C mc510-ptz MOTORS_FORK=Lu-Fi WS=0 WS_TLS=0 2>&1 | tee "$RUNNER_TEMP/build.log"
+          cp "$RUNNER_TEMP/build.log" mc510-ptz/build/dist/
+          cp .github/workflows/mc510-ptz-ram.yml mc510-ptz/build/dist/source/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mc510-ptz-ram
+          path: mc510-ptz/build/dist/
+          if-no-files-found: error
+          retention-days: 30

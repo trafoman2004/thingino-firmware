@@ -1,0 +1,73 @@
+Signed-off-by: O barbudo me bloqueou. <ailton.contato@gmail.com>
+
+diff --git a/Makefile b/Makefile
+index 16dcf51..db62c55 100644
+--- a/Makefile
++++ b/Makefile
+@@ -71,7 +71,7 @@ BINARIES := motor motor-daemon
+ # silently dropped -DMOTORS_WS and produced a daemon that links the whole
+ # listener and then never starts it. Appending it at the compile rule instead
+ # makes that impossible.
+-WS       ?= 1
++WS       ?= 0
+ 
+ # wss:// (WS_TLS=1). Off by default because it is the one thing in this tree
+ # with a dependency beyond libjct - mbedTLS - and `make` on a bare development
+@@ -102,6 +102,13 @@ WS_LIBS  := -lmbedtls -lmbedx509 -lmbedcrypto
+ endif
+ endif
+ 
++ifeq ($(MC510_RAM),1)
++ifneq ($(WS):$(WS_TLS),0:0)
++$(error MC510_RAM requires WS=0 WS_TLS=0)
++endif
++INCLUDE_DIRS += -DMC510_RAM
++endif
++
+ OBJS     := $(SRC_DIR)/motor.o $(SRC_DIR)/motor-daemon.o $(WS_OBJS)
+ 
+ # The daemon is threaded (async move workers, and now the WS listener and one
+diff --git a/src/motor-daemon.c b/src/motor-daemon.c
+index 0b74cf2..c998a2a 100644
+--- a/src/motor-daemon.c
++++ b/src/motor-daemon.c
+@@ -2713,7 +2713,14 @@ void requestcleanup() {
+   request_message.speed = 0; // Reset speed in request
+ }
+ 
++#ifdef MC510_RAM
++#include "ram-daemon.h"
++#endif
++
+ int main(int argc, char *argv[]) {
++#ifdef MC510_RAM
++  return ram_daemon(argc, argv);
++#endif
+   int c;
+   char *pid_file;
+   bool skip_reset = false; // Initialize skip_reset to false
+diff --git a/src/motor.c b/src/motor.c
+index cea0e9a..67f3d68 100644
+--- a/src/motor.c
++++ b/src/motor.c
+@@ -274,6 +274,10 @@ void initialize_request_message(struct request *req) {
+   req->speed_supplied = false;
+ }
+ 
++#ifdef MC510_RAM
++#include "ram-cli.h"
++#endif
++
+ int main(int argc, char *argv[]) {
+   char direction = '\0';
+   int stepspeed = 900;
+@@ -292,6 +296,9 @@ int main(int argc, char *argv[]) {
+     }
+   }
+ 
++#ifdef MC510_RAM
++  return ram_client(argc, argv);
++#endif
+   initialize_request_message(&request_message);
+ 
+   debug_mode = env_debug_enabled();

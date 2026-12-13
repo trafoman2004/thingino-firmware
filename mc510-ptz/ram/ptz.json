@@ -1,0 +1,22 @@
+{
+  "ptz": {
+    "enable": 1,
+    "max_step_x": 7850,
+    "max_step_y": 4200,
+    "min_step_x": 0,
+    "min_step_y": 0,
+    "zoom": false,
+    "get_position": "/run/mc510-ptz/motors -p",
+    "is_moving": "/run/mc510-ptz/motors -b",
+    "move_x_speed": "/run/mc510-ptz/ptz.sh vector %.9f 0",
+    "move_y_speed": "/run/mc510-ptz/ptz.sh vector 0 %.9f",
+    "move_both_speed": "/run/mc510-ptz/ptz.sh vector %.9f %.9f",
+    "move_stop": "/run/mc510-ptz/ptz.sh stop",
+    "jump_to_abs": "/run/mc510-ptz/ptz.sh absolute %.0f %.0f 0 0.10",
+    "jump_to_abs_speed": "/run/mc510-ptz/ptz.sh absolute %.0f %.0f %.0f %.9f"
+  },
+  "server": {
+    "log_directory": "",
+    "log_level": "ERROR"
+  }
+}

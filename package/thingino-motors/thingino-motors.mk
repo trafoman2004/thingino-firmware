@@ -1,13 +1,10 @@
-# Fork (WebSocket PTZ, not yet upstream) when WS is wanted or timps is the
-# streamer; upstream otherwise. Keyed on timps too so a timps build never
-# falls back to plain upstream just because the WS toggle is stale/off - but
-# not on a DW9714-only build, where WS is unavailable anyway (Config.in's
-# !DW9714_ONLY depends on), so there's nothing to gain from the fork there.
+# Explicit source choice, retaining the default source for timps and WS.
 THINGINO_MOTORS_SITE_METHOD = git
-ifneq ($(filter y,$(BR2_PACKAGE_THINGINO_MOTORS_WS) $(if $(BR2_PACKAGE_THINGINO_MOTORS_DW9714_ONLY),,$(BR2_PACKAGE_THINGINO_STREAMER_TIMPS))),)
+THINGINO_MOTORS_USE_LUFI = $(filter y,$(BR2_PACKAGE_THINGINO_MOTORS_LUFI) $(BR2_PACKAGE_THINGINO_MOTORS_WS) $(if $(BR2_PACKAGE_THINGINO_MOTORS_DW9714_ONLY),,$(BR2_PACKAGE_THINGINO_STREAMER_TIMPS)))
+ifneq ($(THINGINO_MOTORS_USE_LUFI),)
 THINGINO_MOTORS_SITE = https://github.com/Lu-Fi/thingino-motors.git
 THINGINO_MOTORS_SITE_BRANCH = thingino-motors-websocket
-THINGINO_MOTORS_VERSION = b73170f7eb2b75662003cced223165ca5ad7428e
+THINGINO_MOTORS_VERSION = c257c2d18cfc053f82d9b03948151490ab6d59d7
 else
 THINGINO_MOTORS_SITE = https://github.com/thingino/thingino-motors.git
 THINGINO_MOTORS_SITE_BRANCH = main
@@ -18,11 +15,9 @@ THINGINO_MOTORS_LICENSE_FILES = LICENSE
 
 THINGINO_MOTORS_DEPENDENCIES += thingino-jct
 
-# Everything in this block only matters for the WS build (version stamp,
-# extra sources/libs/defs, the size-optimization flags below) - gated on the
-# same BR2_PACKAGE_THINGINO_MOTORS_WS the SITE choice above already keys off,
-# so it never touches a plain upstream-daemon build's command line.
-ifeq ($(BR2_PACKAGE_THINGINO_MOTORS_WS),y)
+ifneq ($(THINGINO_MOTORS_USE_LUFI),)
+THINGINO_MOTORS_DAEMON_SRCS = $(@D)/src/motor-daemon.c
+THINGINO_MOTORS_DAEMON_LIBS = -ljct -lm -lpthread
 
 # `motors --version` and the "version" key in `motors -j` answer "which build
 # is this camera actually running" - snapshot with := here, because
@@ -40,17 +35,15 @@ endif
 # Single quotes make it survive as a C string literal through the recipe.
 THINGINO_MOTORS_VERSION_DEF = -DMOTORS_BUILD_VERSION='"$(THINGINO_MOTORS_BUILD_VERSION)"'
 
-# Compiled directly via $(TARGET_CC). $(@D) is only valid in a recipe, so
-# these stay recursively expanded (+=). WS is already guaranteed y by the
-# ifeq above, so no need to re-check it here.
-THINGINO_MOTORS_DAEMON_SRCS = \
-	$(@D)/src/motor-daemon.c \
+endif
+
+ifeq ($(BR2_PACKAGE_THINGINO_MOTORS_WS),y)
+THINGINO_MOTORS_DAEMON_SRCS += \
 	$(@D)/src/sha1.c \
 	$(@D)/src/sha256.c \
 	$(@D)/src/ws.c \
 	$(@D)/src/ws_token.c \
 	$(@D)/src/motor-ws.c
-THINGINO_MOTORS_DAEMON_LIBS = -ljct -lm -lpthread
 # motor-daemon.c starts the listener only under #ifdef MOTORS_WS.
 THINGINO_MOTORS_DAEMON_DEFS = -DMOTORS_WS
 
@@ -113,13 +106,7 @@ define THINGINO_MOTORS_INSTALL_WWW_CMDS
 endef
 endif
 
-ifeq ($(BR2_PACKAGE_THINGINO_MOTORS_WS),y)
-# -ffunction-sections/-fdata-sections + --gc-sections: per-function dead-code
-# stripping. Measured -7680 B (-12.2%) on the WS build. WS-only, same as
-# the variables it references - the plain upstream daemon build below is
-# untouched, byte for byte, from what thingino/thingino-motors ships.
-# -flto on the daemon: cross-file inlining over the fork's sources, text
-# 63522 -> 57734 B (-9.1%) on the WS+TLS build.
+ifneq ($(THINGINO_MOTORS_USE_LUFI),)
 define THINGINO_MOTORS_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_LDFLAGS) -Os -s -ffunction-sections -fdata-sections $(THINGINO_MOTORS_VERSION_DEF) $(@D)/src/motor.c -o $(@D)/motors -ljct -Wl,--gc-sections
 	$(TARGET_CC) $(TARGET_LDFLAGS) -Os -s -flto -ffunction-sections -fdata-sections $(THINGINO_MOTORS_DAEMON_DEFS) $(THINGINO_MOTORS_DAEMON_SRCS) -o $(@D)/motors-daemon $(THINGINO_MOTORS_DAEMON_LIBS) -Wl,--gc-sections

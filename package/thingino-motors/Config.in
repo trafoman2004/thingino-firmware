@@ -9,6 +9,15 @@ config BR2_PACKAGE_THINGINO_MOTORS_DW9714_ONLY
 	help
 	  Enable support for DW9714 VCM, includes control script
 
+config BR2_PACKAGE_THINGINO_MOTORS_LUFI
+	bool "Use Lu-Fi motor sources"
+	depends on BR2_PACKAGE_THINGINO_MOTORS
+	depends on !BR2_PACKAGE_THINGINO_MOTORS_DW9714_ONLY
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	help
+	  Select Lu-Fi sources independently of the WebSocket frontend.
+	  The MC510 RAM package is built separately in mc510-ptz/.
+
 config BR2_PACKAGE_THINGINO_MOTORS_WS
 	bool "WebSocket PTZ control path"
 	depends on BR2_PACKAGE_THINGINO_MOTORS

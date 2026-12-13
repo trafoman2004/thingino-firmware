@@ -1,0 +1,415 @@
+Signed-off-by: O barbudo me bloqueou. <ailton.contato@gmail.com>
+
+diff --git a/src/conf.c b/src/conf.c
+index 66691fa..72110f3 100644
+--- a/src/conf.c
++++ b/src/conf.c
+@@ -1375,6 +1375,11 @@ int process_json_conf_file(char *file)
+         }
+     }
+ 
++    // Lu-Fi c257c2d exposes logical coordinates for both moves and status.
++    // Its daemon owns invert_x/y and the preview flips.
++    service_ctx.ptz_node.pan_inverted = false;
++    service_ctx.ptz_node.tilt_inverted = false;
++
+     // Load relays configuration from main configuration file
+     value = get_object_item(json_file, "relays");
+     if (value && value->type == JSON_ARRAY) {
+diff --git a/src/conf.h b/src/conf.h
+index 2b31496..870a261 100644
+--- a/src/conf.h
++++ b/src/conf.h
+@@ -24,7 +24,7 @@
+ #define DEFAULT_IFS "wlan0"
+ 
+ #ifndef DEFAULT_JSON_CONF_FILE
+-#define DEFAULT_JSON_CONF_FILE "/etc/onvif.json"
++#define DEFAULT_JSON_CONF_FILE "/run/mc510-ptz/onvif.json"
+ #endif
+ 
+ #ifndef DEFAULT_CONF_DIR
+diff --git a/src/onvif_dispatch.c b/src/onvif_dispatch.c
+index 82236ee..018e47e 100644
+--- a/src/onvif_dispatch.c
++++ b/src/onvif_dispatch.c
+@@ -291,6 +291,14 @@ int dispatch_onvif_method(const char *service, const char *method)
+         return -1;
+     }
+ 
++    // The RAM overlay points only ptz_service at this binary.
++    if (strcasecmp(service, "ptz_service") || !strcasecmp(method, "GetPresets") ||
++        (strncasecmp(method, "Get", 3) && strcasecmp(method, "ContinuousMove") &&
++         strcasecmp(method, "AbsoluteMove") && strcasecmp(method, "Stop"))) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
++    }
++
+     // Search the dispatch table
+     for (const onvif_method_entry_t *entry = onvif_dispatch_table; entry->service != NULL; entry++) {
+         if (strcasecmp(entry->service, service) == 0 && strcasecmp(entry->method, method) == 0) {
+diff --git a/src/onvif_simple_server.c b/src/onvif_simple_server.c
+index 63cf733..ec8b208 100644
+--- a/src/onvif_simple_server.c
++++ b/src/onvif_simple_server.c
+@@ -41,6 +41,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <time.h>
+ 
+ #include <sys/stat.h>
+ 
+@@ -117,7 +118,14 @@ int main(int argc, char **argv)
+     const char *method;
+     username_token_t security;
+     int auth_error = 0;
+-    int conf_file_specified = 0; // Flag to track if user provided -c parameter
++    int conf_file_specified = 1; // Use the private RAM config even under a CGI alias
++    struct timespec started;
++    char timestamp[32];
++    if (clock_gettime(CLOCK_MONOTONIC, &started) < 0)
++        return EXIT_FAILURE;
++    snprintf(timestamp, sizeof(timestamp), "%lld", (long long) started.tv_sec * 1000000 + started.tv_nsec / 1000);
++    if (setenv("PTZ_CREATED", timestamp, 1) < 0)
++        return EXIT_FAILURE;
+     int recording_jobs = 0;      // -r: write Recording Control's job list and states, then exit
+ 
+     // Use static buffer instead of malloc to avoid heap issues
+diff --git a/src/ptz_service.c b/src/ptz_service.c
+index 28fc966..6286c54 100644
+--- a/src/ptz_service.c
++++ b/src/ptz_service.c
+@@ -1215,7 +1215,6 @@ int ptz_continuous_move()
+     int pantilt_present = 0;
+     int zoom_present = 0;
+     char sys_command[MAX_LEN];
+-    int ret = -1;
+     mxml_node_t *node;
+ 
+     log_debug("PTZ: ContinuousMove called");
+@@ -1277,11 +1276,21 @@ int ptz_continuous_move()
+             int pan_has = 0;
+             int tilt_has = 0;
+             if (x != NULL) {
+-                pan_onvif = atof(x);
++                char *end;
++                pan_onvif = strtod(x, &end);
++                if (end == x || *end || !isfinite(pan_onvif) || fabs(pan_onvif) > 1.0) {
++                    send_action_failed_fault("ptz_service", -3);
++                    return -3;
++                }
+                 pan_has = 1;
+             }
+             if (y != NULL) {
+-                tilt_onvif = atof(y);
++                char *end;
++                tilt_onvif = strtod(y, &end);
++                if (end == y || *end || !isfinite(tilt_onvif) || fabs(tilt_onvif) > 1.0) {
++                    send_action_failed_fault("ptz_service", -3);
++                    return -3;
++                }
+                 tilt_has = 1;
+             }
+             if (pan_has || tilt_has) {
+@@ -1332,119 +1341,52 @@ int ptz_continuous_move()
+         }
+     }
+ 
+-    // Parse velocities first
+-    if (x != NULL)
+-        log_debug("PTZ: ContinuousMove X velocity (normalized): %f", dx);
+-
+-    if (y != NULL)
+-        log_debug("PTZ: ContinuousMove Y velocity (normalized): %f", dy);
+-
+-    // Check if we have diagonal movement (both X and Y non-zero) and move_both command is configured
+-    int has_diagonal = (x != NULL && dx != 0.0 && y != NULL && dy != 0.0);
+-    int use_both = has_diagonal && (service_ctx.ptz_node.move_both != NULL);
+-    int has_x_only = (x != NULL && dx != 0.0 && (y == NULL || dy == 0.0));
+-    int has_y_only = (y != NULL && dy != 0.0 && (x == NULL || dx == 0.0));
+-
+-    // Calculate target positions based on velocity direction.
+-    // dx/dy were already converted to the machine (raw counter) frame by
+-    // ptz_onvif_to_machine_units(), which mirrors/negates for inverted
+-    // axes, so their sign alone picks the correct machine-frame end of
+-    // travel: positive -> steps_max, negative -> steps_min.
+-    double x_target = 0.0;
+-    double y_target = 0.0;
+-
+-    if (x != NULL && dx != 0.0) {
+-        if (dx > 0.0) {
+-            x_target = service_ctx.ptz_node.max_step_x;
+-        } else {
+-            x_target = service_ctx.ptz_node.min_step_x;
+-        }
++    if (!pantilt_present || (!x && !y) || (zoom_present && (dz != 0.0 || !z || atof(z) != 0.0)) ||
++        !service_ctx.ptz_node.move_both_speed || !service_ctx.ptz_node.move_x_speed ||
++        !service_ctx.ptz_node.move_y_speed || !service_ctx.ptz_node.move_stop) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
+     }
+-
+-    if (y != NULL && dy != 0.0) {
+-        if (dy > 0.0) {
+-            y_target = service_ctx.ptz_node.max_step_y;
+-        } else {
+-            y_target = service_ctx.ptz_node.min_step_y;
++    if (dx != 0.0 || dy != 0.0) {
++        const char *duration = get_element("Timeout", "Body");
++        int ms = 750;
++        if (duration) {
++            // Accept seconds or the common PT00H00MxxS form. Cap long holds.
++            const char *seconds = !strncmp(duration, "PT00H00M", 8) ? duration + 8 :
++                                  !strncmp(duration, "PT", 2) ? duration + 2 : "";
++            char *end;
++            double v = strtod(seconds, &end);
++            if (seconds == end || strcmp(end, "S") || !isfinite(v) || v < 0.001) {
++                send_action_failed_fault("ptz_service", -3);
++                return -3;
++            }
++            if (v < 0.750)
++                ms = (int)(v * 1000);
+         }
+-    }
+-
+-    // Execute movement commands based on what's needed
+-    if (has_diagonal && service_ctx.ptz_node.move_both_speed != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_both_speed, ptz_continuous_speed(vx, dx), ptz_continuous_speed(vy, dy));
+-        log_debug("PTZ: Executing move_both_speed command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (use_both) {
+-        // Use single command for true diagonal movement
+-        sprintf(sys_command, service_ctx.ptz_node.move_both, x_target, y_target);
+-        log_debug("PTZ: Executing move_both command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_x_only && service_ctx.ptz_node.move_x_speed != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_x_speed, ptz_continuous_speed(vx, dx));
+-        log_debug("PTZ: Executing move_x_speed command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_x_only) {
+-        // X movement only
+-        if (service_ctx.ptz_node.move_x == NULL) {
++        char value[8];
++        snprintf(value, sizeof(value), "%d", ms);
++        if (setenv("PTZ_TIMEOUT_MS", value, 1) != 0) {
+             send_action_failed_fault("ptz_service", -3);
+             return -3;
+         }
+-        sprintf(sys_command, service_ctx.ptz_node.move_x, x_target);
+-        log_debug("PTZ: Executing move_x command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_y_only && service_ctx.ptz_node.move_y_speed != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_y_speed, ptz_continuous_speed(vy, dy));
+-        log_debug("PTZ: Executing move_y_speed command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_y_only) {
+-        // Y movement only
+-        if (service_ctx.ptz_node.move_y == NULL) {
+-            send_action_failed_fault("ptz_service", -4);
+-            return -4;
+-        }
+-        sprintf(sys_command, service_ctx.ptz_node.move_y, y_target);
+-        log_debug("PTZ: Executing move_y command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+     }
+ 
+-    if (z != NULL) {
+-        if (dz > 0.0) {
+-            if (service_ctx.ptz_node.move_in == NULL) {
+-                send_action_failed_fault("ptz_service", -7);
+-                return -7;
+-            }
+-            sprintf(sys_command, service_ctx.ptz_node.move_in, dz);
+-            run_command_silent(sys_command);
+-            ret = 0;
+-        } else if (dz < 0.0) {
+-            if (service_ctx.ptz_node.move_out == NULL) {
+-                send_action_failed_fault("ptz_service", -8);
+-                return -8;
+-            }
+-            sprintf(sys_command, service_ctx.ptz_node.move_out, -dz);
+-            run_command_silent(sys_command);
+-            ret = 0;
+-        }
+-    }
++    /* A missing axis is stationary. The RAM profile never falls back to
++     * an absolute move to an end stop, even on a partial configuration. */
++    int len;
++    if (dx != 0.0 && dy != 0.0)
++        len = snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.move_both_speed,
++                       ptz_continuous_speed(vx, dx), ptz_continuous_speed(vy, dy));
++    else if (dx != 0.0)
++        len = snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.move_x_speed, ptz_continuous_speed(vx, dx));
++    else if (dy != 0.0)
++        len = snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.move_y_speed, ptz_continuous_speed(vy, dy));
++    else
++        len = snprintf(sys_command, sizeof(sys_command), "%s", service_ctx.ptz_node.move_stop);
+ 
+-    // Per spec: zero velocity in an axis shall stop that axis
+-    if (pantilt_present && x != NULL && y != NULL && dx == 0.0 && dy == 0.0 && service_ctx.ptz_node.move_stop != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "pantilt");
+-        log_debug("PTZ: Stopping pan/tilt due to zero velocity");
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    }
+-    if (zoom_present && z != NULL && dz == 0.0 && service_ctx.ptz_node.move_stop != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "zoom");
+-        log_debug("PTZ: Stopping zoom due to zero velocity");
+-        run_command_silent(sys_command);
+-        ret = 0;
++    if (len <= 0 || (size_t)len >= sizeof(sys_command) || run_command_silent(sys_command) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
+     }
+ 
+     long size = cat(NULL, "ptz_service_files/ContinuousMove.xml", 0);
+@@ -1746,8 +1688,13 @@ int ptz_absolute_move()
+                 x = get_attribute(pan_tilt_node, "x");
+                 y = get_attribute(pan_tilt_node, "y");
+                 if ((x != NULL) && (y != NULL)) {
+-                    double pan_onvif = atof(x);
+-                    double tilt_onvif = atof(y);
++                    char *ex, *ey;
++                    double pan_onvif = strtod(x, &ex);
++                    double tilt_onvif = strtod(y, &ey);
++                    if (x == ex || y == ey || *ex || *ey || !isfinite(pan_onvif) || !isfinite(tilt_onvif)) {
++                        ptz_send_invalid_position();
++                        return -5;
++                    }
+                     if (ptz_position_out_of_range(pan_onvif, -1.0, 1.0) || ptz_position_out_of_range(tilt_onvif, -1.0, 1.0)) {
+                         ptz_send_invalid_position();
+                         return -5;
+@@ -1775,8 +1722,13 @@ int ptz_absolute_move()
+                 x = get_attribute(pan_tilt_node, "x");
+                 y = get_attribute(pan_tilt_node, "y");
+                 if ((x != NULL) && (y != NULL)) {
+-                    double pan_onvif = atof(x);
+-                    double tilt_onvif = atof(y);
++                    char *ex, *ey;
++                    double pan_onvif = strtod(x, &ex);
++                    double tilt_onvif = strtod(y, &ey);
++                    if (x == ex || y == ey || *ex || *ey || !isfinite(pan_onvif) || !isfinite(tilt_onvif)) {
++                        ptz_send_invalid_position();
++                        return -5;
++                    }
+                     if (ptz_position_out_of_range(pan_onvif, service_ctx.ptz_node.pan_min, service_ctx.ptz_node.pan_max)
+                         || ptz_position_out_of_range(tilt_onvif, service_ctx.ptz_node.tilt_min, service_ctx.ptz_node.tilt_max)) {
+                         ptz_send_invalid_position();
+@@ -1877,7 +1829,7 @@ int ptz_absolute_move()
+         }
+     }
+ 
+-    if (!pantilt_present && !zoom_present) {
++    if (!pantilt_present || zoom_present) {
+         ret = -4;
+     } else {
+         // Conversions already done above directly to machine units
+@@ -1900,7 +1852,10 @@ int ptz_absolute_move()
+     }
+ 
+     if (ret == 0) {
+-        run_command_silent(sys_command);
++        if (run_command_silent(sys_command) != 0) {
++            send_action_failed_fault("ptz_service", -3);
++            return -3;
++        }
+ 
+         long size = cat(NULL, "ptz_service_files/AbsoluteMove.xml", 0);
+ 
+@@ -1916,10 +1871,8 @@ int ptz_absolute_move()
+ 
+ int ptz_stop()
+ {
+-    char sys_command[MAX_LEN];
+     mxml_node_t *node;
+     int pantilt = 1;
+-    int zoom = 1;
+ 
+     node = get_element_ptr(NULL, "ProfileToken", "Body");
+     if ((node == NULL) || !ptz_profile_exists()) {
+@@ -1948,24 +1901,12 @@ int ptz_stop()
+     }
+ 
+     const char *pantilt_node = get_element("PanTilt", "Body");
+-    if ((pantilt_node != NULL) && (strcasecmp("false", pantilt_node) == 0)) {
++    if ((pantilt_node != NULL) && (strcasecmp("false", pantilt_node) == 0 || strcmp("0", pantilt_node) == 0)) {
+         pantilt = 0;
+     }
+-    const char *zoom_node = get_element("Zoom", "Body");
+-    if ((zoom_node != NULL) && (strcasecmp("false", zoom_node) == 0)) {
+-        zoom = 0;
+-    }
+-
+-    if (pantilt && zoom) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "all");
+-        log_debug("PTZ: Executing stop command: %s", sys_command);
+-        run_command_silent(sys_command);
+-    } else if (pantilt) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "pantilt");
+-        run_command_silent(sys_command);
+-    } else if (zoom) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "zoom");
+-        run_command_silent(sys_command);
++    if (pantilt && run_command_silent(service_ctx.ptz_node.move_stop) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
+     }
+ 
+     long size = cat(NULL, "ptz_service_files/Stop.xml", 0);
+diff --git a/src/utils.c b/src/utils.c
+index de367b7..4e616a5 100644
+--- a/src/utils.c
++++ b/src/utils.c
+@@ -681,26 +681,27 @@ int get_ip6_address(char *address, size_t len, const char *name)
+ // Run a backend command with stdout silenced. The CGIs serve the HTTP response
+ // on stdout; ircut/motors scripts print chatter that would corrupt the headers
+ // (uhttpd then kills the CGI: "Bad Gateway").
+-void run_command_silent(const char *command)
++int run_command_silent(const char *command)
+ {
+     int saved, nullfd;
+ 
+     if (!command || !command[0])
+-        return;
++        return -1;
+ 
+     saved = dup(STDOUT_FILENO);
+     if (saved < 0)
+-        return;
++        return -1;
+     nullfd = open("/dev/null", O_WRONLY);
+     if (nullfd < 0) {
+         close(saved);
+-        return;
++        return -1;
+     }
+     dup2(nullfd, STDOUT_FILENO);
+-    (void) system(command);
++    int result = system(command);
+     dup2(saved, STDOUT_FILENO);
+     close(saved);
+     close(nullfd);
++    return result;
+ }
+ 
+ /* A string event's value: the first word of its file's first line; 0 when
+diff --git a/src/utils.h b/src/utils.h
+index 3fc28b4..85687f3 100644
+--- a/src/utils.h
++++ b/src/utils.h
+@@ -102,7 +102,7 @@ int get_ip6_address_info(char *link_local, size_t ll_len, int *ll_prefix, char *
+ int get_mac_address(char *address, char *name);
+ int get_persistent_mac(char *address, size_t len);
+ int gen_uuid_v5(const char *name, char *uuid_out);
+-void run_command_silent(const char *command);
++int run_command_silent(const char *command);
+ int read_event_value(const char *path, char *buf, size_t size);
+ void build_event_sources(char *out, size_t outlen, const event_t *ev);
+ void build_event_source_descriptions(char *out, size_t outlen, const event_t *ev);
