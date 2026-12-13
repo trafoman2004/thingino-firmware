@@ -8,29 +8,29 @@ A release [mc510-profile-test](https://github.com/WLTB-Gino/thingino-firmware/re
 
 1. Use uma rede isolada, mantenha a câmera visível, com alimentação acessível e sem obstáculos. Desconecte NVR, automações, rondas, MQTT PTZ, interface Web e demais clientes. Separe uma segunda sessão SSH para parada. Aguarde o fim de qualquer movimento e nunca use a troca para tentar recuperar um motor em atividade.
 2. Comece com os dois eixos já calibrados, próximos ao centro e com posição confiável. Sem certeza da posição após uma colisão, não movimente. O pacote não faz homing. Para o ensaio, só a sessão do cliente ONVIF de teste e as sessões SSH devem comandar a câmera.
-3. Confira o relatório e os hashes. Extraia primeiro o ZIP do Actions **no computador**. O arquivo interno `mc510-ptz-ram.tar.gz` preserva os modos executáveis. Somente esse arquivo interno contém o necessário para a câmera. Não copie os fontes ou o arquivo de firmware para o dispositivo.
+3. Confira o relatório e os hashes. Extraia primeiro o ZIP do Actions **no computador**. O arquivo interno `mc510-ptz-ram.tar` preserva os modos executáveis. Somente esse arquivo interno contém o necessário para a câmera. Não copie os fontes ou o arquivo de firmware para o dispositivo.
 
 ## Transferência
 
-No computador Linux, na pasta que contém o tar e seu arquivo de hash, ajuste o endereço. Use o acesso SSH previamente configurado. O primeiro comando remoto exige que `/run` seja tmpfs e que a pasta de ensaio ainda não exista.
+No computador Linux, na pasta que contém o tar e seu arquivo de hash, ajuste o endereço. Use o acesso SSH previamente configurado. Confira antes o espaço disponível com `ssh "$CAM" df -k /run`. O primeiro comando remoto exige que `/run` seja tmpfs e que a pasta de ensaio ainda não exista.
 
 ```sh
 CAM=root@192.0.2.10
-sha256sum -c mc510-ptz-ram.tar.gz.sha256 &&
+sha256sum -c mc510-ptz-ram.tar.sha256 &&
 ssh "$CAM" 'set -eu
 grep -q " /run tmpfs " /proc/mounts
 df -k /run
 umask 077
 mkdir -m 700 /run/mc510-ptz' &&
-scp -O mc510-ptz-ram.tar.gz "$CAM":/run/mc510-ptz/bundle.tgz
+scp -O mc510-ptz-ram.tar "$CAM":/run/mc510-ptz/bundle.tar
 ```
 
 Reserve pelo menos 4 MiB livres em RAM. No dispositivo via SSH, confira a pasta e extraia para a própria RAM. Em caso de erro, pare. O comando `check` só lê estado e arquivos.
 
 ```sh
 cd /run/mc510-ptz &&
-tar xzf bundle.tgz &&
-cp -a ram/. . &&
+tar xf bundle.tar &&
+chmod 700 . &&
 sha256sum -c SHA256SUMS &&
 ./session.sh check
 ```

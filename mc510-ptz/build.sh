@@ -51,6 +51,8 @@ make -C motors -j2 WS="$WS" WS_TLS="$WS_TLS" MC510_RAM=1 CROSS_COMPILE="$cross" 
 make -C onvif -j2 onvif_simple_server HAVE_MBEDTLS=y CC="${cross}gcc $inc $libs" STRIP="${cross}strip" MXML_CFLAGS="-I$work/mxml" MXML_LIBS="$work/mxml/libmxml4.a -lm"
 cp -R "$src/ram" "$dest/"
 ram=$dest/ram
+chmod 700 "$ram"
+chmod 755 "$ram"/*.sh
 install -m 755 motors/motor "$ram/motors"
 install -m 755 motors/motor-daemon "$ram/motors-daemon"
 install -m 755 onvif/onvif_simple_server "$ram/onvif.cgi"
@@ -78,5 +80,13 @@ cp -R "$src/Makefile" "$src/build.sh" "$src/sources.sha256" "$src/tests" "$src/p
 cp onvif/LICENSE "$dest/source/LICENSE-ONVIF"
 cp mxml/LICENSE "$dest/source/LICENSE-MXML"
 cp motors.tgz onvif.tgz mxml.tgz jct.tgz "$dest/source/"
-(cd "$dest" && tar czf mc510-ptz-ram.tar.gz ram && sha256sum mc510-ptz-ram.tar.gz >mc510-ptz-ram.tar.gz.sha256)
+(cd "$dest" && tar --owner=0 --group=0 -cf mc510-ptz-ram.tar -C ram . && sha256sum mc510-ptz-ram.tar >mc510-ptz-ram.tar.sha256)
+mkdir -m 700 "$work/unpack"
+(
+	cd "$work/unpack"
+	qemu-mipsel -L "$work/base" "$work/base/bin/busybox" tar xf "$dest/mc510-ptz-ram.tar"
+	test "$(stat -c %a .)" = 700
+	test -x session.sh && test -x ptz.sh && test -x motors && test -x motors-daemon && test -x onvif.cgi
+	qemu-mipsel -L "$work/base" "$work/base/bin/busybox" sha256sum -c SHA256SUMS
+)
 cat "$dest/SHA256SUMS"

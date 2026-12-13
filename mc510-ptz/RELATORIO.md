@@ -49,7 +49,7 @@ Os tamanhos foram comparados ao cabeçalho e ao módulo extraído. O daemon veri
 
 ## Evidência e critérios restantes
 
-`ELF.txt` compara os arquivos com os três equivalentes extraídos. Todos são ELF32 little-endian PIE, MIPS32r2, o32, hard-float double, com interpretador `/lib/ld-uClibc.so.0`. Cliente e daemon precisam de `libjct.so.1` e `libc.so.0`. A CGI também declara `libmbedcrypto.so.16` e `ld-uClibc.so.1`. As dependências transitivas e símbolos fortes foram resolvidos na imagem. Os SHA-256 estão em `SHA256SUMS` e `ram/SHA256SUMS`.
+`ELF.txt` compara os arquivos com os três equivalentes extraídos. Todos são ELF32 little-endian PIE, MIPS32r2, o32, hard-float double, com interpretador `/lib/ld-uClibc.so.0`. Cliente e daemon precisam de `libjct.so.1` e `libc.so.0`. A CGI também declara `libmbedcrypto.so.16` e `ld-uClibc.so.1`. As dependências transitivas e símbolos fortes foram resolvidos na imagem. Os SHA-256 estão em `SHA256SUMS` e `ram/SHA256SUMS`. O pacote interno usa tar simples. O BusyBox desta release rejeitou a opção z. O job testa a extração e as somas com o executável da própria imagem.
 
 `QEMU.txt` registra o teste dos binários finais com QEMU mipsel, bibliotecas, BusyBox, jct.real e XML da release. As mensagens SOAP usam autenticação WS-Security de teste. Uma biblioteca de ensaio intercepta os IOCTLs do daemon e redireciona o socket. O simulador mantém o estado em movimento até STOP, sem modelar a mecânica ou o barramento SPI. Essa biblioteca não vai no pacote de RAM.
 
