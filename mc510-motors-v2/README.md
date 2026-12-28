@@ -21,6 +21,6 @@ bash mc510-motors-v2/scripts/verify.sh
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-O workflow em `.github/workflows/mc510-v2.yml` é disparado por push nesta branch. O pacote de logs fica separado para permitir diagnóstico se a construção falhar. O pacote MC510 exige que a imagem passe nas verificações. Confira o SHA de commit dentro do pacote. As versões das fontes principais estão fixadas, mas a imagem de compilação segue a etiqueta latest do projeto.
+O workflow em `.github/workflows/mc510-v2.yml` é disparado por alterações de código nesta branch. O pacote de logs fica separado para permitir diagnóstico se a construção falhar. O pacote MC510 exige que a imagem passe nas verificações. Confira o SHA de commit dentro do pacote. As versões das fontes principais estão fixadas, mas a imagem de compilação segue a etiqueta latest do projeto.
 
 Os hooks das receitas aplicam os arquivos em `patches/` apenas com a opção MC510. Não aplique os patches duas vezes. O simulador em `tests/driver.c` é exclusivo dos testes. Nenhum componente de teste deve ser instalado na câmera.

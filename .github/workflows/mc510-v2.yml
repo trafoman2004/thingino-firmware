@@ -2,6 +2,10 @@ name: MC510 Motors V2
 on:
   push:
     branches: [mc510-motors-v2]
+    paths-ignore:
+      - '.github/workflows/mc510-download.yml'
+      - 'mc510-motors-v2/*.md'
+      - 'mc510-motors-v2/evidencias/**'
   workflow_dispatch:
 permissions:
   contents: read

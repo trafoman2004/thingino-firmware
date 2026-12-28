@@ -100,14 +100,17 @@ A compilação local completa parou no proxy ao obter Python 3.14.10. Em compila
 
 ## Compilação integrada no GitHub Actions
 
-A primeira [execução](https://github.com/trafoman2004/thingino-firmware/actions/runs/52198567947) produziu a imagem de 8 MiB e passou nas verificações de NOR, CRC, perfil, módulos e ELF. A compilação do simulador na etapa de verificação falhou pela expansão de caminho do cabeçalho. A correção separa a opção -I do caminho. Os valores abaixo são da primeira montagem. Para a revisão entregue prevalecem as medições de verification.log do respectivo commit.
+A [execução 52202426170](https://github.com/trafoman2004/thingino-firmware/actions/runs/52202426170) terminou com sucesso após 31 min 50 s. O commit compilado foi `f5cd775ae343dab3f14909cf131f42d4f97e71d6`. O primeiro teste de integração encontrou uma falha no caminho do cabeçalho do simulador. A expansão foi corrigida e os testes foram repetidos com os executáveis extraídos da imagem final. Passaram a verificação da NOR, ambiente, módulos, perfil, ELF, simulação MIPS e SOAP. As 5000 consultas e os 60 s de renovações não tiveram crescimento de RSS observado. No ensaio de 450 ms a parada veio 306 ms depois da aceitação. A suíte local de descoberta de GPIO do Raptor passou em 34 de 34 testes, incluindo a detecção tardia do dispositivo IR-cut. Em rvd_pipeline.c a chamada rvd_apply_image_defaults aplica os parâmetros de imagem após a inicialização da HAL.
+
+- [Pacote com firmware, fontes e SHA256SUMS](https://github.com/trafoman2004/thingino-firmware/actions/runs/52202426170/artifacts/18013213635)
+- [Logs com SHA256SUMS](https://github.com/trafoman2004/thingino-firmware/actions/runs/52202426170/artifacts/18014850423)
 
 | Componente | Bytes medidos | Reserva em bytes |
 |---|---:|---:|
-| U-Boot | 284.309 | 327.680 |
+| U-Boot | 284.283 | 327.680 |
 | Ambiente | 32.768 | 65.536 |
-| Kernel | 1.464.199 | 1.638.400 |
+| Kernel | 1.464.181 | 1.638.400 |
 | SquashFS | 5.365.760 | 5.373.952 |
 | JFFS2 | 917.504 | 917.504 |
 
-O espaço de dados começa em 0x720000. Os 896 KiB de JFFS2 incluem estrutura e dados iniciais. Verifique a capacidade livre real após montar o sistema com `df -k`. A folga de uma partição não pode ser somada ao espaço gravável de outra.
+O espaço de dados começa em 0x720000. Os 896 KiB de JFFS2 incluem estrutura e dados iniciais. Verifique a capacidade livre real após montar o sistema com `df -k`. A folga de uma partição não pode ser somada ao espaço gravável de outra. A correspondência do layout com a unidade e a preservação dos dados individuais exigem a conferência descrita no guia de recuperação.

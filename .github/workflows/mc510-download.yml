@@ -1,0 +1,52 @@
+name: MC510 compact download
+on:
+  push:
+    branches: [mc510-motors-v2]
+    paths: ['.github/workflows/mc510-download.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful MC510 Motors V2 run
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compact:
+    runs-on: ubuntu-latest
+    env:
+      RUN_ID: ${{ inputs.run_id || '52202426170' }}
+    steps:
+      - name: Check source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e '.conclusion=="success" and .head_branch=="mc510-motors-v2" and .path==".github/workflows/mc510-v2.yml"' run.json
+          echo "REV=$(jq -r .head_sha run.json)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.RUN_ID }}
+          name: MC510-${{ env.REV }}
+          path: full
+      - name: Verify original files and prepare compact package
+        run: |
+          set -euo pipefail
+          cd full
+          test "$(cat commit.txt)" = "$REV"
+          sha256sum -c SHA256SUMS
+          mkdir ../compact
+          cp -r config mc510-motors-v2 motors motors-daemon onvif.cgi commit.txt thingino-*.bin ../compact/
+          grep -v '  ./source.tar.gz$' SHA256SUMS > ../compact/SHA256SUMS
+          cd ../compact
+          sha256sum -c SHA256SUMS
+          sha256sum thingino-*.bin >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MC510-compact-${{ env.REV }}
+          path: compact/
+          if-no-files-found: error
