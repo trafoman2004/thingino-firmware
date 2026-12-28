@@ -1,0 +1,44 @@
+motors 09ebef34c327f4ec36bac727e5aaa40cbbeb35704ab8b027ed1186cac8abcb53 68028 bytes
+Reference NEEDED libc.so.0 libjct.so.1
+Class:                             ELF32
+Data:                              2's complement, little endian
+ABI Version:                       0
+Machine:                           MIPS R3000
+Flags:                             0x70001007, noreorder, pic, cpic, o32, mips32r2
+[Requesting program interpreter: /lib/ld-uClibc.so.0]
+ISA: MIPS32r2
+GPR size: 32
+CPR1 size: 32
+FP ABI: Hard float (double precision)
+NEEDED libc.so.0
+All strong dynamic imports resolved. Closure: ld-uClibc-1.0.59.so libuClibc-1.0.59.so motors
+V2 IPC; no WebSocket frontend or kernel parameter writes
+motors-daemon cbe5cdaeef6df8330dae9e89ac693dbebe28fea76e7783542634a9d6f4315179 70728 bytes
+Reference NEEDED libc.so.0 libjct.so.1
+Class:                             ELF32
+Data:                              2's complement, little endian
+ABI Version:                       0
+Machine:                           MIPS R3000
+Flags:                             0x70001007, noreorder, pic, cpic, o32, mips32r2
+[Requesting program interpreter: /lib/ld-uClibc.so.0]
+ISA: MIPS32r2
+GPR size: 32
+CPR1 size: 32
+FP ABI: Hard float (double precision)
+NEEDED libc.so.0 libjct.so.1
+All strong dynamic imports resolved. Closure: ld-uClibc-1.0.59.so libjct.so.1.0.0 libuClibc-1.0.59.so motors-daemon
+V2 IPC; no WebSocket frontend or kernel parameter writes
+onvif.cgi 562c5e79fc5df8a5cf2cbe48194ba77270b633027c864fddec600d605caf61e0 351228 bytes
+Reference NEEDED ld-uClibc.so.1 libc.so.0 libjct.so.1 libmbedcrypto.so.16
+Class:                             ELF32
+Data:                              2's complement, little endian
+ABI Version:                       0
+Machine:                           MIPS R3000
+Flags:                             0x70001007, noreorder, pic, cpic, o32, mips32r2
+[Requesting program interpreter: /lib/ld-uClibc.so.0]
+ISA: MIPS32r2
+GPR size: 32
+CPR1 size: 32
+FP ABI: Hard float (double precision)
+NEEDED ld-uClibc.so.1 libc.so.0 libjct.so.1 libmbedcrypto.so.16
+All strong dynamic imports resolved. Closure: ld-uClibc-1.0.59.so libeverest.so libjct.so.1.0.0 libmbedcrypto.so.3.6.7 libp256m.so libuClibc-1.0.59.so onvif.cgi

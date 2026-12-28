@@ -1,0 +1,28 @@
+PASS reject TILT 2730
+PASS ABI 28, one daemon, one RESET at 430, CLI position
+PASS PAN/TILT +/- 0.01
+PASS PAN/TILT +/- 0.05
+PASS PAN/TILT +/- 0.1
+PASS PAN/TILT +/- 0.2
+PASS PAN/TILT +/- 0.4
+PASS PAN/TILT +/- 0.6
+PASS PAN/TILT +/- 0.8
+PASS PAN/TILT +/- 1.0
+PASS diagonal, renewal, reversal without neutral
+PASS diagonal to PAN only, absolute survives 750 ms
+PASS Stop confirmed and idle Stop suppressed
+PASS barrier
+PASS future
+PASS too_old
+PASS 450 ms accepted, watchdog after 306416 us
+PASS 16 steps, edge, repeated absolute 100/400/800, no replay 5.1s
+PASS relative, position after Stop, Home, manual takeover, zero
+PASS preset CRUD, interrupt, Home by id after reorder
+PASS disconnected watcher
+PASS 5000 queries, RSS delta 0 KiB
+PASS absolute watchdog 12s
+PASS 60s at 250 ms, RSS delta 0 KiB
+PASS SPEED_AXIS failure, unconfirmed STOP disarms
+PASS restart and GET_STATUS failure
+PASS saved Home after restart, one RESET and one goto
+PASS STOP EIO propagated, retry and disarm

@@ -1,0 +1,25 @@
+PASS GetStatus 401
+PASS GetStatus GetStatusResponse
+PASS GetNodes GetNodesResponse
+PASS GetConfigurationOptions GetConfigurationOptionsResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove Fault
+PASS ContinuousMove Fault
+PASS ContinuousMove Fault
+PASS AbsoluteMove AbsoluteMoveResponse
+PASS AbsoluteMove AbsoluteMoveResponse
+PASS AbsoluteMove AbsoluteMoveResponse
+PASS Stop StopResponse
+PASS absolute 100/400/800, one MOVE, quiet for 5.1 s
+PASS RelativeMove RelativeMoveResponse
+PASS Stop StopResponse
+PASS SetHomePosition SetHomePositionResponse
+PASS GotoHomePosition GotoHomePositionResponse
+PASS GetPresets GetPresetsResponse
+PASS SetPreset SetPresetResponse
+PASS GotoPreset GotoPresetResponse
+PASS RemovePreset RemovePresetResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove Fault

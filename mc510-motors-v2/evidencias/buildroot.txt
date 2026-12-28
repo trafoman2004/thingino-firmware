@@ -1,0 +1,25 @@
+Applying thingino-motors.patch using patch: 
+patching file src/backend_vendor.c
+patching file src/daemon.c
+patching file src/engine.c
+patching file src/engine.h
+patching file src/motors.c
+patching file src/motors.h
+patching file src/proto.c
+patching file tests/test_engine.c
+Applying 0001-mxml-skip-leading-whitespace-before-root.patch using patch: 
+patching file src/mxml_wrapper.c
+Applying thingino-onvif.patch using patch: 
+patching file res/onvif.json
+patching file res/onvif.json.template
+patching file res/ptz_service_files/GetCompatibleConfigurations.xml
+patching file res/ptz_service_files/GetConfiguration.xml
+patching file res/ptz_service_files/GetConfigurationOptions.xml
+patching file res/ptz_service_files/GetConfigurations.xml
+patching file src/conf.c
+patching file src/onvif_simple_server.c
+patching file src/ptz_service.c
+patching file src/utils.c
+patching file src/utils.h
+Applying spi-tmi8152.patch using patch: 
+patching file motor.c

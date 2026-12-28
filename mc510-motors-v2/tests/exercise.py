@@ -193,6 +193,27 @@ try:
     Path('bad-status').unlink()
     request('stop')
     passed('restart and GET_STATUS failure')
+    daemon.terminate()
+    daemon.wait(timeout=3)
+    daemon=start()
+    ready()
+    cli('preset','save','0','Home','4085','2186')
+    n=len(events('RESET'))
+    daemon.terminate()
+    daemon.wait(timeout=3)
+    daemon=start()
+    ready()
+    assert len(events('RESET'))==n+1 and events('MOVE')[-1]=='MOVE 160 -32'
+    assert request('status')['busy']
+    passed('saved Home after restart, one RESET and one goto')
+    n=len(events('STOP'))
+    Path('bad-stop').touch()
+    request('stop',ok=False)
+    Path('bad-stop').unlink()
+    time.sleep(.20)
+    assert len(events('STOP'))==n+2
+    vector(.2,0,ok=False)
+    passed('STOP EIO propagated, retry and disarm')
 except BaseException:
     print(Path('events').read_text()[-1200:],file=sys.stderr)
     raise

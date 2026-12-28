@@ -536,7 +536,7 @@ index e0e9deb..b18cbf4 100644
  	.poll = v_poll,
  	.ircut = v_ircut,
 diff --git a/src/daemon.c b/src/daemon.c
-index cfb8712..9c3e5ac 100644
+index cfb8712..9f5daad 100644
 --- a/src/daemon.c
 +++ b/src/daemon.c
 @@ -6,6 +6,8 @@
@@ -746,7 +746,7 @@ index cfb8712..9c3e5ac 100644
  	rc = be->open(&dcfg.hw);
  	if (rc) {
  		syslog(LOG_ERR, "backend %s: open failed: %s", be->name, strerror(-rc));
-@@ -912,6 +955,27 @@ int main(int argc, char **argv)
+@@ -912,6 +955,29 @@ int main(int argc, char **argv)
  	engine_init(&eng, be, &dcfg.hw, dcfg.inv[AX_PAN], dcfg.inv[AX_TILT]);
  	engine_set_home(&eng, dcfg.have_home, dcfg.home[AX_PAN], dcfg.home[AX_TILT]);
  
@@ -764,6 +764,8 @@ index cfb8712..9c3e5ac 100644
 +			return 1;
 +		}
 +		if (!quit && eng.have_home && (eng.home[0] != 3925 || eng.home[1] != 2218)) {
++			/* Start a new clock tick after the RESET stop barrier. */
++			usleep(1000);
 +			struct timespec t;
 +			clock_gettime(CLOCK_MONOTONIC, &t);
 +			eng.created = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
@@ -774,7 +776,7 @@ index cfb8712..9c3e5ac 100644
  	lfd = listen_socket();
  	if (lfd < 0) {
  		syslog(LOG_ERR, "cannot listen on %s: %s", sock_path, strerror(errno));
-@@ -919,12 +983,8 @@ int main(int argc, char **argv)
+@@ -919,12 +985,8 @@ int main(int argc, char **argv)
  		return 1;
  	}
  	ircut_fifo_open();
@@ -787,7 +789,7 @@ index cfb8712..9c3e5ac 100644
  	syslog(LOG_INFO, "motors-daemon %s: backend %s, pan %d tilt %d steps", MOTORS_VERSION,
  	       be->name, dcfg.hw.max[AX_PAN], dcfg.hw.max[AX_TILT]);
  
-@@ -934,9 +994,9 @@ int main(int argc, char **argv)
+@@ -934,9 +996,9 @@ int main(int argc, char **argv)
  		struct motor_status st;
  
  		engine_status(&eng, &st);
@@ -800,7 +802,7 @@ index cfb8712..9c3e5ac 100644
  
  			if (left < 0)
  				left = 0;
-@@ -945,7 +1005,7 @@ int main(int argc, char **argv)
+@@ -945,7 +1007,7 @@ int main(int argc, char **argv)
  		}
  		for (i = 0; i < MAX_CLIENTS; i++)
  			if (clients[i].fd >= 0 && clients[i].watch) {
@@ -809,7 +811,7 @@ index cfb8712..9c3e5ac 100644
  
  				if (left < 0)
  					left = 0;
-@@ -963,6 +1023,10 @@ int main(int argc, char **argv)
+@@ -963,6 +1025,10 @@ int main(int argc, char **argv)
  		}
  		for (i = 0; i < MAX_CLIENTS; i++)
  			if (clients[i].fd >= 0) {
@@ -820,7 +822,7 @@ index cfb8712..9c3e5ac 100644
  				pfd[n].fd = clients[i].fd;
  				pfd[n].events = POLLIN;
  				map[n++] = i;
-@@ -988,13 +1052,14 @@ int main(int argc, char **argv)
+@@ -988,13 +1054,14 @@ int main(int argc, char **argv)
  				fcntl(fd, F_SETFD, FD_CLOEXEC);
  				memset(&clients[i], 0, sizeof(clients[i]));
  				clients[i].fd = fd;

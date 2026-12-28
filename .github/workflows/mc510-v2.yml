@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 60
     container:
       image: ghcr.io/themactep/thingino-builder-image:latest
-      options: --user root --volume /var/run/docker.sock:/var/run/docker.sock
+      options: --user root
     defaults:
       run:
         shell: bash
@@ -33,16 +33,16 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends qemu-user squashfs-tools
           sh mc510-motors-v2/scripts/native.sh 2>&1 | tee logs/native.log
-          if id=$(docker create ghcr.io/themactep/thingino-dl:latest); then
-            docker cp "$id:/dl" "$PWD/dl"
-            docker rm "$id"
-          fi
           make fast 2>&1 | tee logs/build.log
       - name: Verify and collect
         run: bash mc510-motors-v2/scripts/verify.sh
       - name: Hash logs
         if: always()
-        run: cd logs && sha256sum *.log > SHA256SUMS
+        run: |
+          mkdir -p logs
+          git rev-parse HEAD >logs/commit.txt
+          cd logs && find . -type f -print0 | sort -z | xargs -0 sha256sum >../log-checksums
+          mv ../log-checksums SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
