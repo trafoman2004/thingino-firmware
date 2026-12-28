@@ -114,3 +114,17 @@ A [execução 52202426170](https://github.com/trafoman2004/thingino-firmware/act
 | JFFS2 | 917.504 | 917.504 |
 
 O espaço de dados começa em 0x720000. Os 896 KiB de JFFS2 incluem estrutura e dados iniciais. Verifique a capacidade livre real após montar o sistema com `df -k`. A folga de uma partição não pode ser somada ao espaço gravável de outra. A correspondência do layout com a unidade e a preservação dos dados individuais exigem a conferência descrita no guia de recuperação.
+
+## Entrega verificada
+
+- [Pacote compacto com firmware, executáveis, configurações e testes](https://github.com/trafoman2004/thingino-firmware/actions/runs/52339026263/artifacts/18069200442)
+- [Verificação sobre a imagem final](evidencias/actions.txt) e [testes locais do Raptor](evidencias/raptor.txt)
+
+O pacote compacto omite o arquivo source.tar.gz do pacote completo. A segunda execução verificou o manifesto original antes de empacotar. A conferência local validou seus 33 arquivos e comparou os três executáveis com os extraídos do SquashFS. O BUILD_ID é `mc510-motors-v2+f5cd775`. A documentação incluída nos pacotes corresponde ao commit compilado. Este relatório da branch incorpora as medições finais.
+
+| Arquivo | SHA-256 |
+|---|---|
+| Imagem BIN | `7011383f9935f66473c2daa3612f2c21e8ff5ae2868d987110e6816d7e84f3eb` |
+| Pacote compacto | `278b222fded34044073069fb5240ab225ce5d27008d26a5e9adb2ada918dae94` |
+| Pacote completo | `f79c68e912a02bd7df8cb9efba6ff3217b5df2ad86e1c3d1c9022f4ae427c9f4` |
+| Logs | `333398b8723947483c1bb6e5eac64a148a74d35161f45809b38a8b9a6401a850` |

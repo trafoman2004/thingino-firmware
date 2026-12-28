@@ -1,0 +1,115 @@
+Parallel unsquashfs: Using 4 processors
+1043 inodes (777 blocks) to write
+
+[=============================================================|] 1820/1820 100%
+
+created 747 files
+created 89 directories
+created 296 symlinks
+created 0 devices
+created 0 fifos
+created 0 sockets
+created 0 hardlinks
+u-boot-with-tpl-lzma.bin bytes 284283 partition 327680 padding 43397
+u-boot-env.bin bytes 32768 partition 32768 padding 0
+uImage bytes 1464181 partition 1638400 padding 174219
+rootfs.squashfs bytes 5365760 partition 5373952 padding 8192
+data.jffs2 bytes 917504 partition 917504 padding 0
+PASS NOR, environment CRC, modules, profile, PTZ
+motors bd1e75e9c34aeb6e6c4418148cf89147e8c34ed8ee10e9a579db98e57eadeedb 22868 bytes
+Reference NEEDED libc.so.0
+Class:                             ELF32
+Data:                              2's complement, little endian
+ABI Version:                       0
+Machine:                           MIPS R3000
+Flags:                             0x70001007, noreorder, pic, cpic, o32, mips32r2
+[Requesting program interpreter: /lib/ld-uClibc.so.0]
+ISA: MIPS32r2
+GPR size: 32
+CPR1 size: 32
+FP ABI: Hard float (double precision)
+NEEDED libc.so.0
+All strong dynamic imports resolved. Closure: motors ld-uClibc-1.0.59.so libuClibc-1.0.59.so
+V2 IPC; no WebSocket frontend or kernel parameter writes
+motors-daemon 57c457a146a0ff04a2943b1ec7791553aeeecc71a184f6313533e8d81d0b67e2 50148 bytes
+Reference NEEDED libc.so.0 libjct.so.1
+Class:                             ELF32
+Data:                              2's complement, little endian
+ABI Version:                       0
+Machine:                           MIPS R3000
+Flags:                             0x70001007, noreorder, pic, cpic, o32, mips32r2
+[Requesting program interpreter: /lib/ld-uClibc.so.0]
+ISA: MIPS32r2
+GPR size: 32
+CPR1 size: 32
+FP ABI: Hard float (double precision)
+NEEDED libc.so.0 libjct.so.1
+All strong dynamic imports resolved. Closure: motors-daemon ld-uClibc-1.0.59.so libjct.so.1.0.0 libuClibc-1.0.59.so
+V2 IPC; no WebSocket frontend or kernel parameter writes
+onvif.cgi 2718fe7ee21a0d968d264e724cc06ee5e46150313546e633ee9ace9081b7d0f4 396184 bytes
+Reference NEEDED ld-uClibc.so.1 libc.so.0 libjct.so.1 libmbedcrypto.so.16
+Class:                             ELF32
+Data:                              2's complement, little endian
+ABI Version:                       0
+Machine:                           MIPS R3000
+Flags:                             0x70001007, noreorder, pic, cpic, o32, mips32r2
+[Requesting program interpreter: /lib/ld-uClibc.so.0]
+ISA: MIPS32r2
+GPR size: 32
+CPR1 size: 32
+FP ABI: Hard float (double precision)
+NEEDED ld-uClibc.so.1 libc.so.0 libjct.so.1 libmbedcrypto.so.16
+All strong dynamic imports resolved. Closure: onvif.cgi ld-uClibc-1.0.59.so libeverest.so libjct.so.1.0.0 libmbedcrypto.so.3.6.7 libp256m.so libuClibc-1.0.59.so
+PASS reject TILT 2730
+PASS ABI 28, one daemon, one RESET at 430, CLI position
+PASS PAN/TILT +/- 0.01
+PASS PAN/TILT +/- 0.05
+PASS PAN/TILT +/- 0.1
+PASS PAN/TILT +/- 0.2
+PASS PAN/TILT +/- 0.4
+PASS PAN/TILT +/- 0.6
+PASS PAN/TILT +/- 0.8
+PASS PAN/TILT +/- 1.0
+PASS diagonal, renewal, reversal without neutral
+PASS diagonal to PAN only, absolute survives 750 ms
+PASS Stop confirmed and idle Stop suppressed
+PASS barrier
+PASS future
+PASS too_old
+PASS 450 ms accepted, watchdog after 306340 us
+PASS 16 steps, edge, repeated absolute 100/400/800, no replay 5.1s
+PASS relative, position after Stop, Home, manual takeover, zero
+PASS preset CRUD, interrupt, Home by id after reorder
+PASS disconnected watcher
+PASS 5000 queries, RSS delta 0 KiB
+PASS absolute watchdog 12s
+PASS 60s at 250 ms, RSS delta 0 KiB
+PASS SPEED_AXIS failure, unconfirmed STOP disarms
+PASS restart and GET_STATUS failure
+PASS saved Home after restart, one RESET and one goto
+PASS STOP EIO propagated, retry and disarm
+PASS GetStatus 401
+PASS GetStatus GetStatusResponse
+PASS GetNodes GetNodesResponse
+PASS GetConfigurationOptions GetConfigurationOptionsResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove Fault
+PASS ContinuousMove Fault
+PASS ContinuousMove Fault
+PASS AbsoluteMove AbsoluteMoveResponse
+PASS AbsoluteMove AbsoluteMoveResponse
+PASS AbsoluteMove AbsoluteMoveResponse
+PASS Stop StopResponse
+PASS absolute 100/400/800, one MOVE, quiet for 5.1 s
+PASS RelativeMove RelativeMoveResponse
+PASS Stop StopResponse
+PASS SetHomePosition SetHomePositionResponse
+PASS GotoHomePosition GotoHomePositionResponse
+PASS GetPresets GetPresetsResponse
+PASS SetPreset SetPresetResponse
+PASS GotoPreset GotoPresetResponse
+PASS RemovePreset RemovePresetResponse
+PASS ContinuousMove ContinuousMoveResponse
+PASS ContinuousMove Fault
