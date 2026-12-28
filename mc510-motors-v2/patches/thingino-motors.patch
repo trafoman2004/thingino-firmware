@@ -1,0 +1,1163 @@
+Signed-off-by: O barbudo me bloqueou. <ailton.contato@gmail.com>
+
+diff --git a/src/backend_vendor.c b/src/backend_vendor.c
+index e0e9deb..b18cbf4 100644
+--- a/src/backend_vendor.c
++++ b/src/backend_vendor.c
+@@ -1,9 +1,3 @@
+-/*
+- * vendor backend: the SDK's /dev/motor ioctl ABI (motor.ko on 3.10 / 4.4, and
+- * the chip modules that fake it). The kernel counts steps and ramps; one
+- * MOTOR_MOVE carries both axes, so moves are collected and sent together
+- * from poll(), with the remaining steps of an axis that is already running.
+- */
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <stdio.h>
+@@ -14,251 +8,291 @@
+ 
+ #include "motors.h"
+ 
+-#define IOC_STOP 0x1
+-#define IOC_RESET 0x2
+-#define IOC_MOVE 0x3
+-#define IOC_STATUS 0x4
+-#define IOC_SPEED 0x5
+-#define IOC_SPEED_AXIS 0x8
+-
+-struct motor_message {
+-	int x, y;
+-	int status; /* 1 running */
+-	int speed;
+-	unsigned int x_max_steps, y_max_steps;
+-};
+-
+-struct steps2 {
+-	int x, y;
+-};
+-
+-struct reset_data {
+-	unsigned int x_max, y_max, x_cur, y_cur;
+-};
+-
+-struct axis_speed {
+-	int x, y;
+-};
+-
+-struct vaxis {
+-	int offset;	/* raw = kernel counter + offset */
+-	int tgt;	/* kernel counter the running move ends at */
+-	bool active;	/* sent to the kernel, not yet done */
+-	bool pending;	/* waiting for the next flush */
+-	int pend_steps;
+-	int speed;
+-};
+-
+-static int fd = -1;
+-static struct vaxis va[NAXES];
+-static bool shared;
+-static struct motor_cfg cfg;
+-/*
+- * A kernel without `nolimits` (3.10) refuses a move toward a limit its own
+- * counter says is reached, so its counter has to stay true. Then a new zero
+- * is set with MOTOR_RESET, which also drives both axes to the centre before
+- * it returns, instead of a user-space offset.
+- */
+-static bool anchor_mode;
+-static int want[NAXES];
+-static bool want_set[NAXES];
+-
+-static void sysfs_write(const char *path, const char *v)
+-{
+-	int f = open(path, O_WRONLY);
+-
+-	if (f < 0)
+-		return;
+-	if (write(f, v, strlen(v)) < 0)
+-		syslog(LOG_DEBUG, "%s: %s", path, strerror(errno));
+-	close(f);
++#include <stdlib.h>
++#include <time.h>
++#include "motor.h"
++
++_Static_assert(MOTOR_STOP == 1 && MOTOR_RESET == 2 && MOTOR_MOVE == 3 &&
++ MOTOR_GET_STATUS == 4 && MOTOR_SPEED == 5 && MOTOR_SPEED_AXIS == 8, "ioctl ABI");
++_Static_assert(sizeof(int) == 4 && offsetof(struct motor_message,x) == 0 &&
++ offsetof(struct motor_message,y) == 4 && offsetof(struct motor_message,status) == 8 &&
++ offsetof(struct motor_message,speed) == 12 && offsetof(struct motor_message,x_max_steps) == 16 &&
++ offsetof(struct motor_message,y_max_steps) == 20 && offsetof(struct motor_message,inversion_state) == 24, "status ABI");
++_Static_assert(sizeof(struct motor_reset_data) == 16 && offsetof(struct motor_reset_data,y_cur_step) == 12 &&
++ offsetof(struct motors_steps,y) == 4 && offsetof(struct motor_axis_speed,y_speed) == 4, "commands ABI");
++_Static_assert(offsetof(struct motor_reset_data, x_max_steps) == 0 &&
++ offsetof(struct motor_reset_data, y_max_steps) == 4 && offsetof(struct motor_reset_data, x_cur_step) == 8 &&
++ offsetof(struct motor_axis_speed, x_speed) == 0 && offsetof(struct motors_steps, x) == 0, "axis order");
++static int motorfd;
++static struct motor_message state;
++static struct motors_steps running;
++enum { LEASE_MS = 750, MAX_AGE_MS = 600, MIN_SPEED = 50, MAX_SPEED = 1000 };
++
++static int64_t now_us(void) {
++  struct timespec t;
++  if (clock_gettime(CLOCK_MONOTONIC, &t) < 0)
++    return -1;
++  return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
++}
++/* The TMI8152 latches speed on MOVE. Only this loop can issue ioctls.
++ * No move thread, delayed job or software continuation may outlive Stop. */
++_Static_assert(sizeof(struct motor_message) == 28, "TMI status ABI");
++_Static_assert(sizeof(struct motors_steps) == 8, "TMI steps ABI");
++_Static_assert(sizeof(struct motor_axis_speed) == 8, "TMI speed ABI");
++enum { PAN = 7850, TILT = 4200, EDGE = 96, QUANTUM = 16, ABS_MS = 12000 };
++static int64_t barrier, deadline;
++static struct motion active;
++static bool disarmed;
++
++static int read_state(struct motor_message *m) {
++  if (ioctl(motorfd, MOTOR_GET_STATUS, m) < 0)
++    return errno;
++  if (m->inversion_state || m->x_max_steps != PAN || m->y_max_steps != TILT ||
++      m->x < 0 || m->x > PAN || m->y < 0 || m->y > TILT ||
++      (m->status != MOTOR_IS_STOP && m->status != MOTOR_IS_RUNNING))
++    return EPROTO;
++  state = *m;
++  if (!m->status) {
++    active.op = 0;
++    deadline = 0;
++    running = (struct motors_steps){0};
++  }
++  return 0;
+ }
+ 
+-static int status(struct motor_message *m)
+-{
+-	memset(m, 0, sizeof(*m));
+-	return ioctl(fd, IOC_STATUS, m) ? -errno : 0;
++static int park(void) {
++  struct motor_message m = {0};
++  int err = read_state(&m);
++  bool retry_stop = err && disarmed;
++  /* STOP in this driver adds the last phase counters to the position.
++   * Do not re-apply them when it already reports idle. */
++  if ((err && active.op) || (!err && m.status == MOTOR_IS_RUNNING)) {
++    if (ioctl(motorfd, MOTOR_STOP, NULL) < 0) {
++      retry_stop = true;
++      err = errno;
++    } else {
++      /* A successful STOP consumes the phase counters once. When the
++       * following STATUS fails, retry the query, never a blind STOP. */
++      active.op = 0;
++      int check = read_state(&m);
++      if (check || m.status != MOTOR_IS_STOP) {
++        retry_stop = true;
++        err = check ? check : EBUSY;
++      }
++    }
++  }
++  deadline = 0;
++  if (!retry_stop)
++    active.op = 0;
++  barrier = now_us();
++  if (err || barrier < 0) {
++    disarmed = true;
++    if (retry_stop)
++      deadline = barrier + 50000;
++    return err ? err : EIO;
++  }
++  return 0;
+ }
+ 
+-static int cnt(struct motor_message *m, int axis)
+-{
+-	return axis == AX_PAN ? m->x : m->y;
++static int valid_speed(int s) {
++  return (s >= MIN_SPEED && s <= MAX_SPEED) ||
++         (s <= -MIN_SPEED && s >= -MAX_SPEED) || s == 0;
+ }
+ 
+-static int v_open(const struct motor_cfg *c)
+-{
+-	struct motor_message m;
+-	int i;
++static int bounded_delta(int v, int pos, int limit) {
++  int room = v > 0 ? limit - EDGE - pos : pos - EDGE;
++  /* Finite displacement also bounds a move if the process is lost. */
++  int span = abs(v) * 2;
++  if (!v || room < QUANTUM)
++    return 0;
++  return (v < 0 ? -1 : 1) * (span < room ? span : room);
++}
+ 
+-	cfg = *c;
+-	fd = open("/dev/motor", O_RDWR);
+-	if (fd < 0) {
+-		syslog(LOG_ERR, "vendor: /dev/motor: %s", strerror(errno));
+-		return -errno;
+-	}
+-	sysfs_write("/sys/module/motor/parameters/debug", "0");
+-	sysfs_write("/sys/module/motor/parameters/nolimits", c->limitless ? "1" : "0");
+-	anchor_mode = !c->limitless || access("/sys/module/motor/parameters/nolimits", F_OK) != 0;
+-	shared = c->gpio_switch >= 0;
+-	if (status(&m))
+-		return -EIO;
+-	memset(va, 0, sizeof(va));
+-	for (i = 0; i < NAXES; i++) {
+-		int k = cnt(&m, i);
++static int stale_request(const char *reason, int64_t created, int64_t now) {
++  /* Subtract unsigned magnitudes so even malformed IPC timestamps can be logged. */
++  bool future = created > now;
++  uint64_t age = future ? (uint64_t)created - (uint64_t)now
++                        : (uint64_t)now - (uint64_t)created;
++  syslog(LOG_WARNING, "PTZ ESTALE reason=%s age_ms=%s%llu.%03u max_age_ms=%d "
++                  "created_us=%lld now_us=%lld barrier_us=%lld\n",
++          reason, future ? "-" : "", (unsigned long long)(age / 1000),
++          (unsigned)(age % 1000), MAX_AGE_MS, (long long)created,
++          (long long)now, (long long)barrier);
++  return ESTALE;
++}
+ 
+-		/* a counter the kernel already holds survives a daemon restart */
+-		va[i].offset = k >= 0 && k <= c->max[i] ? 0 : c->max[i] / 2 - k;
+-		va[i].speed = c->speed[i] > 0 ? c->speed[i] : MOTOR_SPEED_DEFAULT;
+-	}
+-	return 0;
++static int dispatch(const struct motion *r, struct motor_message *m) {
++  if (r->op == 's' || (r->op == 'v' && !r->x && !r->y))
++    return park();
++
++  int err = read_state(m);
++  if (err) {
++    disarmed = true;
++    park();
++    return err;
++  }
++
++  int lx = m->x, ly = m->y;
++  if (disarmed)
++    return EPERM;
++  bool vector = r->op == 'v';
++  if (vector) {
++    if (!valid_speed(r->x) || !valid_speed(r->y) ||
++        r->timeout < 1 || r->timeout > LEASE_MS)
++      return EINVAL;
++  } else if ((r->op == 'h' && ((r->x != -1 && (r->x < EDGE || r->x > PAN - EDGE)) ||
++             (r->y != -1 && (r->y < EDGE || r->y > TILT - EDGE)))) ||
++             r->speed < MIN_SPEED || r->speed > MAX_SPEED) {
++    return EINVAL;
++  }
++
++  int64_t now = now_us();
++  if (r->created <= barrier)
++    return stale_request("barrier", r->created, now);
++  if (r->created > now)
++    return stale_request("future", r->created, now);
++  if (now - r->created > MAX_AGE_MS * 1000)
++    return stale_request("too_old", r->created, now);
++  int64_t end = r->created + (vector ? r->timeout : ABS_MS) * 1000;
++  if (end <= now)
++    return ETIMEDOUT;
++  if (r->op != 'r' && m->status == MOTOR_IS_RUNNING && active.op == r->op &&
++      active.x == r->x && active.y == r->y) {
++    /* Same absolute destination: never replay a cached relative delta.
++     * A repeated vector is a keepalive, not a new MOVE. */
++    if (vector)
++      deadline = end;
++    barrier = r->created;
++    return 0;
++  }
++  if (m->status == MOTOR_IS_RUNNING) {
++    if ((err = park()) != 0)
++      return err;
++    if ((err = read_state(m)) != 0 || m->status != MOTOR_IS_STOP)
++      return err ? err : EBUSY;
++    lx = m->x;
++    ly = m->y;
++  }
++  if (barrier < r->created) barrier = r->created;
++  int tx = vector ? lx + bounded_delta(r->x, lx, PAN) : r->x;
++  int ty = vector ? ly + bounded_delta(r->y, ly, TILT) : r->y;
++  if (r->op == 'r') {
++    tx = lx + r->x;
++    ty = ly + r->y;
++    if (tx < EDGE || tx > PAN - EDGE || ty < EDGE || ty > TILT - EDGE)
++      return ERANGE;
++  } else if (!vector) {
++    if (tx == -1) tx = lx;
++    if (ty == -1) ty = ly;
++  }
++  struct motors_steps steps = {tx - m->x,
++                               ty - m->y};
++  /* The chip uses 16-step units. Round toward the current position. */
++  steps.x = steps.x / QUANTUM * QUANTUM;
++  steps.y = steps.y / QUANTUM * QUANTUM;
++  if (!steps.x && !steps.y) {
++    active.op = 0;
++    deadline = 0;
++    return 0;
++  }
++  struct motor_axis_speed axis = {
++    vector ? (steps.x ? abs(r->x) : MIN_SPEED) : r->speed,
++    vector ? (steps.y ? abs(r->y) : MIN_SPEED) : r->speed
++  };
++  if (ioctl(motorfd, MOTOR_SPEED_AXIS, &axis) < 0)
++    return errno;
++  now = now_us();
++  if (now < r->created || now >= end ||
++      now - r->created > MAX_AGE_MS * 1000)
++    return ETIMEDOUT;
++  running = steps;
++  active = *r;
++  deadline = end;
++  if (ioctl(motorfd, MOTOR_MOVE, &steps) < 0) {
++    err = errno;
++    park();
++    return err;
++  }
++  return 0;
+ }
+ 
+-static void v_close(void)
+-{
+-	if (fd >= 0) {
+-		ioctl(fd, IOC_STOP, NULL);
+-		close(fd);
+-	}
+-	fd = -1;
++static void watchdog(void) {
++  int64_t now = now_us();
++  if (deadline && (now < 0 || now >= deadline)) {
++    if (park())
++      syslog(LOG_ERR, "PTZ stop failed, disarmed\n");
++  }
+ }
+ 
+ 
+-static void flush(void)
++static int refresh(void)
+ {
+-	struct motor_message m;
+-	struct steps2 s = { 0, 0 };
+-	struct axis_speed sp;
+-	int i, n[NAXES] = { 0, 0 };
+-	bool any = false;
+-
+-	for (i = 0; i < NAXES; i++)
+-		any |= va[i].pending;
+-	if (!any || status(&m))
+-		return;
+-	/* a shared pulse channel serves one axis at a time */
+-	if (shared && m.status == 1)
+-		return;
+-	for (i = 0; i < NAXES; i++) {
+-		if (va[i].pending) {
+-			n[i] = va[i].pend_steps;
+-			va[i].pending = false;
+-			va[i].tgt = cnt(&m, i) + n[i];
+-		} else if (va[i].active && m.status == 1) {
+-			n[i] = va[i].tgt - cnt(&m, i);
+-		}
+-		va[i].active = n[i] != 0;
+-	}
+-	s.x = n[AX_PAN];
+-	s.y = n[AX_TILT];
+-	sp.x = va[AX_PAN].speed;
+-	sp.y = va[AX_TILT].speed;
+-	if (ioctl(fd, IOC_SPEED_AXIS, &sp) && (errno == EINVAL || errno == ENOTTY || errno == ENOSYS)) {
+-		int slow = sp.x < sp.y ? sp.x : sp.y;
+-
+-		ioctl(fd, IOC_SPEED, &slow);
+-	}
+-	if (ioctl(fd, IOC_MOVE, &s))
+-		syslog(LOG_ERR, "vendor: move: %s", strerror(errno));
++  struct motor_message m;
++  int rc = read_state(&m);
++  if (rc) {
++    disarmed = true;
++    park();
++    return -rc;
++  }
++  return disarmed ? -EIO : 0;
+ }
+ 
+-static int v_move(int axis, int steps, int speed)
++static int v_open(const struct motor_cfg *c)
+ {
+-	struct vaxis *a = &va[axis];
+-
+-	if (steps == 0)
+-		return 0;
+-	a->pending = true;
+-	a->pend_steps = steps;
+-	a->speed = speed;
+-	return 0;
++  if (c->max[0] != PAN || c->max[1] != TILT)
++    return -EINVAL;
++  motorfd = open("/dev/motor", O_RDWR | O_CLOEXEC);
++  return motorfd < 0 ? -errno : -park();
+ }
+ 
+-static int v_stop(int axis)
++static void v_close(void)
+ {
+-	struct motor_message m;
+-	int o = 1 - axis;
+-
+-	va[axis].pending = false;
+-	if (!va[axis].active || status(&m))
+-		return 0;
+-	va[axis].active = false;
+-	ioctl(fd, IOC_STOP, NULL);
+-	/* STOP halts both axes: send the other one on its way again */
+-	if (va[o].active) {
+-		if (status(&m) == 0 && cnt(&m, o) != va[o].tgt) {
+-			va[o].pending = true;
+-			va[o].pend_steps = va[o].tgt - cnt(&m, o);
+-			va[o].active = false;
+-		} else {
+-			va[o].active = false;
+-		}
+-	}
+-	return 0;
++  park();
++  close(motorfd);
+ }
+ 
+-static int v_position(int axis, int *raw)
++static int transact(const struct motion *r)
+ {
+-	struct motor_message m;
+-	int r = status(&m);
+-
+-	if (r)
+-		return r;
+-	*raw = cnt(&m, axis) + va[axis].offset;
+-	return 0;
++  struct motor_message m;
++  watchdog();
++  if (r->op == 'c') {
++    struct motor_reset_data reset = {0};
++    int speed = 430, rc = park();
++    if (rc || disarmed) return rc ? -rc : -EIO;
++    if (ioctl(motorfd, MOTOR_SPEED, &speed) || ioctl(motorfd, MOTOR_RESET, &reset)) {
++      rc = errno;
++      disarmed = true;
++      park();
++      return -rc;
++    }
++    rc = park();
++    if (rc) return -rc;
++    if (reset.x_max_steps != PAN || reset.y_max_steps != TILT ||
++        reset.x_cur_step != (unsigned)state.x || reset.y_cur_step != (unsigned)state.y) {
++      disarmed = true;
++      return -EPROTO;
++    }
++    return 0;
++  }
++  return -dispatch(r, &m);
+ }
+ 
+-static int v_set_position(int axis, int raw)
++static int v_busy(int axis)
+ {
+-	struct motor_message m;
+-	struct reset_data r;
+-
+-	if (status(&m))
+-		return -EIO;
+-	if (!anchor_mode) {
+-		va[axis].offset = raw - cnt(&m, axis);
+-		return 0;
+-	}
+-	/* both axes are anchored together: the second call sends it */
+-	want[axis] = raw;
+-	want_set[axis] = true;
+-	if (!want_set[AX_PAN] || !want_set[AX_TILT])
+-		return 0;
+-	want_set[AX_PAN] = want_set[AX_TILT] = false;
+-	r.x_max = cfg.max[AX_PAN];
+-	r.y_max = cfg.max[AX_TILT];
+-	r.x_cur = want[AX_PAN];
+-	r.y_cur = want[AX_TILT];
+-	va[AX_PAN].active = va[AX_TILT].active = false;
+-	va[AX_PAN].offset = va[AX_TILT].offset = 0;
+-	if (ioctl(fd, IOC_RESET, &r)) {
+-		syslog(LOG_ERR, "vendor: reset: %s", strerror(errno));
+-		return -errno;
+-	}
+-	return 0;
++  return !!(axis ? running.y : running.x);
+ }
+ 
+-static int v_busy(int axis)
++static int v_position(int axis, int *raw)
+ {
+-	struct motor_message m;
+-
+-	if (va[axis].pending)
+-		return 1;
+-	if (!va[axis].active)
+-		return 0;
+-	if (status(&m) || m.status != 1) {
+-		va[axis].active = false;
+-		return 0;
+-	}
+-	if (cnt(&m, axis) == va[axis].tgt) {
+-		va[axis].active = false;
+-		return 0;
+-	}
+-	return 1;
++  *raw = axis ? state.y : state.x;
++  return 0;
+ }
+ 
+ static void v_poll(void)
+ {
+-	flush();
++  watchdog();
++  if (deadline && !disarmed)
++    refresh();
+ }
+ 
+ static const char *const ir_nodes[] = { "/dev/gc6153_ir_cut", "/dev/tmi8152_ir_cut", "/dev/ms32007_ir_cut" };
+@@ -295,13 +329,12 @@ static int v_ircut(int day)
+ const struct motor_backend backend_vendor = {
+ 	.name = "vendor",
+ 	.caps = MOTOR_CAP_SPEED | MOTOR_CAP_POSITION | MOTOR_CAP_HOMING | MOTOR_CAP_IRCUT,
+-	.min_move = 1,
++	.min_move = QUANTUM,
+ 	.open = v_open,
+ 	.close = v_close,
+-	.move = v_move,
+-	.stop = v_stop,
++	.transact = transact,
++	.refresh = refresh,
+ 	.position = v_position,
+-	.set_position = v_set_position,
+ 	.busy = v_busy,
+ 	.poll = v_poll,
+ 	.ircut = v_ircut,
+diff --git a/src/daemon.c b/src/daemon.c
+index cfb8712..9c3e5ac 100644
+--- a/src/daemon.c
++++ b/src/daemon.c
+@@ -6,6 +6,8 @@
+ #include <ctype.h>
+ #include <errno.h>
+ #include <fcntl.h>
++#include <sys/file.h>
++#include <math.h>
+ #include <poll.h>
+ #include <signal.h>
+ #include <stdio.h>
+@@ -34,6 +36,7 @@ struct client {
+ 	int fd;
+ 	char buf[REQ_LINE_MAX];
+ 	size_t len;
++	int64_t last_io;
+ 	bool watch;
+ 	bool hold; /* owns a continuous move: dropped connection stops it */
+ };
+@@ -56,12 +59,12 @@ static volatile sig_atomic_t quit;
+ static int ir_fifo = -1;
+ static char ir_fifo_path[64];
+ 
+-static long now_ms(void)
++static int64_t now_ms(void)
+ {
+ 	struct timespec t;
+ 
+ 	clock_gettime(CLOCK_MONOTONIC, &t);
+-	return t.tv_sec * 1000L + t.tv_nsec / 1000000L;
++	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000L;
+ }
+ 
+ /* ---- config ---- */
+@@ -214,7 +217,15 @@ static bool read_config(struct daemon_cfg *c)
+ 
+ 	pre = get_object_item(m, "presets");
+ 	if (pre && pre->type == JSON_ARRAY && get_array_size(pre) > 0) {
+-		JsonValue *f = get_array_item(pre, 0);
++		JsonValue *f = NULL;
++		for (int i = 0; i < get_array_size(pre); i++) {
++			JsonValue *item = get_array_item(pre, i);
++			int id;
++			if (jint(item, "id", &id) && !id) {
++				f = item;
++				break;
++			}
++		}
+ 		int x, y;
+ 
+ 		if (f && f->type == JSON_OBJECT && jint(f, "x", &x) && jint(f, "y", &y)) {
+@@ -425,6 +436,10 @@ static void cmd_preset(const struct req *r, struct sb *b)
+ 		return;
+ 	}
+ 	req_int(r, "id", &id);
++	if (!id && !strcmp(op, "delete")) {
++		reply_err(b, "home is reserved");
++		return;
++	}
+ 	arr = presets_root(&root, !strcmp(op, "save"));
+ 	if (!strcmp(op, "list")) {
+ 		sb_printf(b, "{\"status\":\"ok\",\"presets\":[");
+@@ -462,7 +477,7 @@ static void cmd_preset(const struct req *r, struct sb *b)
+ 		req_int(r, "x", &x);
+ 		req_int(r, "y", &y);
+ 		if (id < 0) {
+-			id = 0;
++			id = 1;
+ 			while (preset_by_id(arr, id))
+ 				id++;
+ 		}
+@@ -565,6 +580,8 @@ static int apply_reload(void)
+ 
+ 	if (!ok)
+ 		return -ENOENT;
++	if (be->transact && (c.hw.max[0] != 7850 || c.hw.max[1] != 4200))
++		return -EINVAL;
+ 	for (ax = 0; ax < NAXES; ax++) {
+ 		eng.cfg.speed[ax] = c.hw.speed[ax];
+ 		eng.cfg.max[ax] = c.hw.max[ax];
+@@ -580,7 +597,7 @@ static void handle(struct client *cl, const char *line, struct sb *b)
+ {
+ 	struct req r;
+ 	const char *cmd;
+-	long now = now_ms();
++	int64_t now = now_ms();
+ 	int x = 0, y = 0, sp = 0;
+ 	double dx, dy;
+ 
+@@ -593,7 +610,30 @@ static void handle(struct client *cl, const char *line, struct sb *b)
+ 		reply_err(b, "missing cmd");
+ 		return;
+ 	}
+-	req_int(&r, "speed", &sp);
++	eng.err = NULL;
++	if (be->transact) {
++		double stamp;
++		if (!req_num(&r, "created_us", &stamp)) {
++			struct timespec t;
++			if (clock_gettime(CLOCK_MONOTONIC, &t)) {
++				reply_err(b, "clock unavailable");
++				return;
++			}
++			stamp = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
++		}
++		if (!isfinite(stamp) || stamp < 0 || stamp > 9007199254740991.) {
++			reply_err(b, "invalid timestamp");
++			return;
++		}
++		eng.created = (int64_t)stamp;
++		be->poll();
++		if (strcmp(cmd, "stop") && be->refresh()) {
++			reply_err(b, "motor status fault");
++			return;
++		}
++	}
++	if (!req_int(&r, "speed", &sp))
++		req_int(&r, "requested_speed", &sp);
+ 
+ 	if (!strcmp(cmd, "status")) {
+ 		reply_status(b);
+@@ -608,7 +648,7 @@ static void handle(struct client *cl, const char *line, struct sb *b)
+ 		req_int(&r, "y", &y);
+ 		reply_rc(b, engine_move(&eng, x, y, sp));
+ 	} else if (!strcmp(cmd, "continuous")) {
+-		int lease = 0;
++		int lease = 750;
+ 
+ 		dx = dy = 0;
+ 		req_num(&r, "x", &dx);
+@@ -695,7 +735,8 @@ static bool rvd_flip(bool *hf, bool *vf)
+ 		goto out;
+ 	p.fd = fd;
+ 	p.events = POLLIN;
+-	while (poll(&p, 1, 1000) > 0) {
++	int64_t until = now_ms() + 20;
++	while (now_ms() < until && poll(&p, 1, 10) > 0) {
+ 		ssize_t r = read(fd, body + n, sizeof(body) - 1 - n);
+ 
+ 		if (r <= 0)
+@@ -741,7 +782,7 @@ static void client_send(struct client *cl, const char *s, size_t n)
+ 	while (n) {
+ 		ssize_t w = write(cl->fd, s, n);
+ 
+-		if (w < 0) {
++		if (w <= 0) {
+ 			if (errno == EINTR)
+ 				continue;
+ 			client_close(cl); /* includes a watcher that does not read */
+@@ -763,6 +804,7 @@ static void client_read(struct client *cl)
+ 		client_close(cl);
+ 		return;
+ 	}
++	cl->last_io = now_ms();
+ 	cl->len += (size_t)n;
+ 	cl->buf[cl->len] = 0;
+ 	while ((nl = memchr(cl->buf, '\n', cl->len))) {
+@@ -856,23 +898,19 @@ static void on_signal(int s)
+ 	quit = 1;
+ }
+ 
+-static int write_pid(const char *path)
++static int write_pid(int lock)
+ {
+-	FILE *f = fopen(path, "w");
+-
+-	if (!f)
+-		return -1;
+-	fprintf(f, "%ld\n", (long)getpid());
+-	fclose(f);
+-	return 0;
++	char value[32];
++	int n = snprintf(value, sizeof(value), "%ld\n", (long)getpid());
++	return ftruncate(lock, 0) || write(lock, value, n) != n;
+ }
+ 
+ int main(int argc, char **argv)
+ {
+-	const char *pidfile = "/run/motors-daemon", *drv, *e;
++	const char *pidfile = "/run/motors-daemon.pid", *drv, *e;
+ 	bool debug = false;
+ 	int lfd, c, i, rc;
+-	long last_push = now_ms(), next_rvd = 0;
++	int64_t last_push = now_ms(), next_rvd = 0;
+ 	int rvd_tries = 0;
+ 
+ 	while ((c = getopt(argc, argv, "Dfhc:s:P:")) != -1) {
+@@ -892,14 +930,19 @@ int main(int argc, char **argv)
+ 	openlog("motors-daemon", LOG_PID | (debug ? LOG_PERROR : 0), LOG_DAEMON);
+ 	setlogmask(LOG_UPTO(debug ? LOG_DEBUG : LOG_INFO));
+ 
+-	if (!read_config(&dcfg))
+-		syslog(LOG_WARNING, "no usable motors section in %s, using defaults", conf_path);
++	if (!read_config(&dcfg)) {
++		syslog(LOG_ERR, "invalid configuration: %s", conf_path);
++		return 1;
++	}
+ 	drv = pick_driver(&dcfg);
+ 	be = backend_by_name(drv);
+ 	if (!be) {
+ 		syslog(LOG_ERR, "backend '%s' is not built into this daemon", drv);
+ 		return 1;
+ 	}
++	int lock = open(pidfile, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
++	if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB))
++		return 1;
+ 	rc = be->open(&dcfg.hw);
+ 	if (rc) {
+ 		syslog(LOG_ERR, "backend %s: open failed: %s", be->name, strerror(-rc));
+@@ -912,6 +955,27 @@ int main(int argc, char **argv)
+ 	engine_init(&eng, be, &dcfg.hw, dcfg.inv[AX_PAN], dcfg.inv[AX_TILT]);
+ 	engine_set_home(&eng, dcfg.have_home, dcfg.home[AX_PAN], dcfg.home[AX_TILT]);
+ 
++	unlink(sock_path);
++	signal(SIGTERM, on_signal);
++	signal(SIGINT, on_signal);
++	if (write_pid(lock))
++		return 1;
++	signal(SIGPIPE, SIG_IGN);
++	if (be->transact) {
++		if (engine_calibrate(&eng, now_ms())) {
++			syslog(LOG_ERR, "TMI8152 calibration failed");
++			be->close();
++			unlink(pidfile);
++			return 1;
++		}
++		if (!quit && eng.have_home && (eng.home[0] != 3925 || eng.home[1] != 2218)) {
++			struct timespec t;
++			clock_gettime(CLOCK_MONOTONIC, &t);
++			eng.created = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
++			if (engine_home(&eng))
++				syslog(LOG_WARNING, "cannot reach saved home");
++		}
++	}
+ 	lfd = listen_socket();
+ 	if (lfd < 0) {
+ 		syslog(LOG_ERR, "cannot listen on %s: %s", sock_path, strerror(errno));
+@@ -919,12 +983,8 @@ int main(int argc, char **argv)
+ 		return 1;
+ 	}
+ 	ircut_fifo_open();
+-	write_pid(pidfile);
+ 	for (i = 0; i < MAX_CLIENTS; i++)
+ 		clients[i].fd = -1;
+-	signal(SIGTERM, on_signal);
+-	signal(SIGINT, on_signal);
+-	signal(SIGPIPE, SIG_IGN);
+ 	syslog(LOG_INFO, "motors-daemon %s: backend %s, pan %d tilt %d steps", MOTORS_VERSION,
+ 	       be->name, dcfg.hw.max[AX_PAN], dcfg.hw.max[AX_TILT]);
+ 
+@@ -934,9 +994,9 @@ int main(int argc, char **argv)
+ 		struct motor_status st;
+ 
+ 		engine_status(&eng, &st);
+-		timeout = st.busy ? TICK_MS : -1;
+-		if (rvd_tries < RVD_TRIES) {
+-			long left = next_rvd - now_ms();
++		timeout = st.busy ? 10 : be->transact ? 50 : -1;
++		if (!st.busy && rvd_tries < RVD_TRIES) {
++			int64_t left = next_rvd - now_ms();
+ 
+ 			if (left < 0)
+ 				left = 0;
+@@ -945,7 +1005,7 @@ int main(int argc, char **argv)
+ 		}
+ 		for (i = 0; i < MAX_CLIENTS; i++)
+ 			if (clients[i].fd >= 0 && clients[i].watch) {
+-				long left = last_push + HEARTBEAT_MS - now_ms();
++				int64_t left = last_push + HEARTBEAT_MS - now_ms();
+ 
+ 				if (left < 0)
+ 					left = 0;
+@@ -963,6 +1023,10 @@ int main(int argc, char **argv)
+ 		}
+ 		for (i = 0; i < MAX_CLIENTS; i++)
+ 			if (clients[i].fd >= 0) {
++				if (!clients[i].watch && now_ms() - clients[i].last_io > 2000) {
++					client_close(&clients[i]);
++					continue;
++				}
+ 				pfd[n].fd = clients[i].fd;
+ 				pfd[n].events = POLLIN;
+ 				map[n++] = i;
+@@ -988,13 +1052,14 @@ int main(int argc, char **argv)
+ 				fcntl(fd, F_SETFD, FD_CLOEXEC);
+ 				memset(&clients[i], 0, sizeof(clients[i]));
+ 				clients[i].fd = fd;
++				clients[i].last_io = now_ms();
+ 			} else if (map[k] == -2) {
+ 				ircut_fifo_read();
+ 			} else {
+ 				client_read(&clients[map[k]]);
+ 			}
+ 		}
+-		if (rvd_tries < RVD_TRIES && now_ms() >= next_rvd) {
++		if (!st.busy && !eng.lease_deadline && !be->busy(0) && !be->busy(1) && rvd_tries < RVD_TRIES && now_ms() >= next_rvd) {
+ 			bool hf, vf;
+ 
+ 			next_rvd = now_ms() + 2000;
+diff --git a/src/engine.c b/src/engine.c
+index 6e44fa6..2c05b44 100644
+--- a/src/engine.c
++++ b/src/engine.c
+@@ -1,4 +1,5 @@
+ #include <errno.h>
++#include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -98,12 +99,38 @@ static void cont_clear(struct engine *e)
+ 	e->lease_deadline = 0;
+ }
+ 
++static int commit_motion(struct engine *e, struct motion m)
++{
++	m.created = e->created;
++	int rc = e->be->transact(&m);
++	if (rc)
++		return fail(e, -rc, strerror(-rc));
++	cont_clear(e);
++	if (m.op == 'v') {
++		e->cont[0] = m.x != 0;
++		e->cont[1] = m.y != 0;
++		if (m.x || m.y)
++			e->lease_deadline = m.created / 1000 + m.timeout;
++	}
++	return 0;
++}
++
++static int move_speed(struct engine *e, int speed)
++{
++	return clampi(eff_speed(e, 0, speed), 50, 1000);
++}
++
+ #define UNCAL_MOVE_MIN 20 /* steps */
+ 
+ static int goto_logical(struct engine *e, bool hx, int x, bool hy, int y, int speed)
+ {
+ 	int ret = 0;
+ 
++	if (e->be->transact)
++		return commit_motion(e, (struct motion){.op = 'h', .speed = move_speed(e, speed),
++			.x = hx ? mirror(e, 0, x) : -1, .y = hy ? mirror(e, 1, y) : -1});
++	if (e->cont[0] || e->cont[1])
++		engine_stop(e);
+ 	cont_clear(e);
+ 	if (hx)
+ 		ret = axis_goto_raw(e, AX_PAN, mirror(e, AX_PAN, clampi(x, 0, e->cfg.max[AX_PAN])), speed);
+@@ -153,11 +180,16 @@ int engine_move(struct engine *e, int dx, int dy, int speed)
+ 
+ 	if (e->cal)
+ 		return fail(e, EBUSY, "calibrating");
++	if (e->be->transact && (dx < -7850 || dx > 7850 || dy < -4200 || dy > 4200))
++		return -ERANGE;
+ 	/* relative moves are what the viewer sees: a mirrored picture flips them */
+ 	if (e->view[AX_PAN])
+ 		dx = -dx;
+ 	if (e->view[AX_TILT])
+ 		dy = -dy;
++	if (e->be->transact)
++		return commit_motion(e, (struct motion){.op = 'r', .speed = move_speed(e, speed),
++			.x = e->inv[0] ? -dx : dx, .y = e->inv[1] ? -dy : dy});
+ 	/* until the position is known only small moves, straight to the backend: that is how an end is found */
+ 	if (!all_valid(e)) {
+ 		int d[NAXES] = { dx, dy }, ax;
+@@ -196,7 +228,7 @@ int engine_move(struct engine *e, int dx, int dy, int speed)
+ }
+ 
+ int engine_continuous(struct engine *e, double vx, double vy, int lease_ms,
+-		      long now)
++		      int64_t now)
+ {
+ 	double v[NAXES] = { vx, vy };
+ 	int ax;
+@@ -205,6 +237,22 @@ int engine_continuous(struct engine *e, double vx, double vy, int lease_ms,
+ 		return fail(e, EBUSY, "calibrating");
+ 	if (!all_valid(e))
+ 		return fail(e, EPERM, "not calibrated");
++	if (e->be->transact) {
++		int speeds[2] = {0};
++		for (ax = 0; ax < 2; ax++) {
++			double a = fabs(v[ax]);
++			if (!isfinite(a) || a > 1000)
++				return -EINVAL;
++			if (!a)
++				continue;
++			int speed = a <= 1 ? (int)(a * axis_limit(e, ax) + .5) : (int)a;
++			speeds[ax] = clampi(speed, 50, 1000);
++			if ((v[ax] < 0) ^ e->view[ax] ^ e->inv[ax])
++				speeds[ax] *= -1;
++		}
++		return commit_motion(e, (struct motion){.op = 'v', .x = speeds[0], .y = speeds[1],
++			.timeout = clampi(lease_ms, 1, 750)});
++	}
+ 	if (lease_ms <= 0)
+ 		lease_ms = 500;
+ 	for (ax = 0; ax < NAXES; ax++)
+@@ -247,6 +295,8 @@ int engine_stop(struct engine *e)
+ {
+ 	int ax;
+ 
++	if (e->be->transact)
++		return commit_motion(e, (struct motion){.op = 's'});
+ 	e->cal = CAL_NONE;
+ 	cont_clear(e);
+ 	for (ax = 0; ax < NAXES; ax++) {
+@@ -273,11 +323,13 @@ int engine_home(struct engine *e)
+ 	return home_goto(e);
+ }
+ 
+-int engine_calibrate(struct engine *e, long now)
++int engine_calibrate(struct engine *e, int64_t now)
+ {
+ 	int ax, ret;
+ 	long ms = 0;
+ 
++	if (e->be->transact)
++		return commit_motion(e, (struct motion){.op = 'c'});
+ 	if (!(e->be->caps & MOTOR_CAP_HOMING))
+ 		return fail(e, ENOTSUP, "backend cannot calibrate");
+ 	if (e->cal)
+@@ -353,7 +405,7 @@ static bool any_busy(struct engine *e)
+ 	return e->be->busy(AX_PAN) > 0 || e->be->busy(AX_TILT) > 0;
+ }
+ 
+-bool engine_tick(struct engine *e, long now)
++bool engine_tick(struct engine *e, int64_t now)
+ {
+ 	struct motor_status st;
+ 	int ax;
+@@ -361,7 +413,9 @@ bool engine_tick(struct engine *e, long now)
+ 	if (e->be->poll)
+ 		e->be->poll();
+ 
+-	if (e->lease_deadline && now >= e->lease_deadline) {
++	if (e->be->transact && !any_busy(e))
++		cont_clear(e);
++	if (!e->be->transact && e->lease_deadline && now >= e->lease_deadline) {
+ 		for (ax = 0; ax < NAXES; ax++)
+ 			if (e->cont[ax]) {
+ 				e->be->stop(ax);
+diff --git a/src/engine.h b/src/engine.h
+index 5343a35..7f31c3c 100644
+--- a/src/engine.h
++++ b/src/engine.h
+@@ -18,6 +18,7 @@ struct motor_status {
+ };
+ 
+ struct engine {
++	int64_t created;
+ 	const struct motor_backend *be;
+ 	struct motor_cfg cfg;
+ 	bool inv[NAXES];
+@@ -27,12 +28,12 @@ struct engine {
+ 	int speed_ov[NAXES]; /* runtime `speed`, 0 = configured */
+ 	int target[NAXES];   /* raw, -1 = none */
+ 	enum cal_state cal;
+-	long cal_deadline;
++	int64_t cal_deadline;
+ 	bool cal_hw[NAXES];	/* the backend homes this axis by its sensor */
+ 	bool cont[NAXES];
+ 	int cont_dir[NAXES];
+ 	int cont_speed[NAXES];
+-	long lease_deadline;
++	int64_t lease_deadline;
+ 	struct motor_status last;
+ 	const char *err;
+ };
+@@ -48,17 +49,17 @@ int engine_goto(struct engine *e, bool hx, int x, bool hy, int y, int speed);
+ int engine_move(struct engine *e, int dx, int dy, int speed);
+ /* v: -1..1 = fraction of the axis speed limit, beyond that steps/s. */
+ int engine_continuous(struct engine *e, double vx, double vy, int lease_ms,
+-		      long now);
++		      int64_t now);
+ int engine_stop(struct engine *e);
+ int engine_home(struct engine *e);
+-int engine_calibrate(struct engine *e, long now);
++int engine_calibrate(struct engine *e, int64_t now);
+ int engine_set_speed(struct engine *e, int axis, int speed); /* axis -1 = both */
+ int engine_ircut(struct engine *e, int day);
+ /* the backend caps, with IRCUT only when an IR-cut path exists */
+ unsigned engine_caps(const struct engine *e);
+ 
+ /* Returns true when the status changed since the previous call. */
+-bool engine_tick(struct engine *e, long now);
++bool engine_tick(struct engine *e, int64_t now);
+ void engine_status(struct engine *e, struct motor_status *st);
+ 
+ #endif
+diff --git a/src/motors.c b/src/motors.c
+index 4ac0b6c..ab90e18 100644
+--- a/src/motors.c
++++ b/src/motors.c
+@@ -62,6 +62,23 @@ static int dial(void)
+ /* one request line out, one response line in */
+ static int rpc(const char *req, char *resp, size_t cap)
+ {
++	char msg[REQ_LINE_MAX];
++	struct timespec t;
++	const char *stamp = getenv("PTZ_CREATED"), *speed = getenv("PTZ_SPEED");
++	if (clock_gettime(CLOCK_MONOTONIC, &t))
++		return -1;
++	long long created = (long long)t.tv_sec * 1000000 + t.tv_nsec / 1000;
++	if (stamp) {
++		char *end;
++		created = strtoll(stamp, &end, 10);
++		if (*end || created <= 0)
++			return -1;
++	}
++	int len = snprintf(msg, sizeof(msg), "{\"created_us\":%lld,\"requested_speed\":%d,%s",
++		created, speed ? atoi(speed) : 0, req + 1);
++	if (len < 0 || len >= (int)sizeof(msg))
++		return -1;
++	req = msg;
+ 	int fd = dial();
+ 	size_t n = 0;
+ 
+@@ -77,7 +94,7 @@ static int rpc(const char *req, char *resp, size_t cap)
+ 		struct pollfd p = { .fd = fd, .events = POLLIN };
+ 		ssize_t r;
+ 
+-		if (poll(&p, 1, 30000) <= 0)
++		if (poll(&p, 1, strstr(req, "\"calibrate\"") ? 190000 : 1500) <= 0)
+ 			break;
+ 		r = read(fd, resp + n, cap - n - 1);
+ 		if (r <= 0)
+@@ -461,7 +478,7 @@ int main(int argc, char **argv)
+ 		if (!num(pos[1], &a) || !num(pos[2], &b))
+ 			return usage(stderr), 2;
+ 		snprintf(req, sizeof(req), "{\"cmd\":\"continuous\",\"x\":%g,\"y\":%g,\"lease_ms\":%d}", a, b,
+-			 opt_lease > 0 ? opt_lease : 500);
++			 getenv("PTZ_TIMEOUT_MS") ? atoi(getenv("PTZ_TIMEOUT_MS")) : opt_lease > 0 ? opt_lease : 750);
+ 	} else if (!strcmp(cmd, "stop") || !strcmp(cmd, "home") || !strcmp(cmd, "calibrate") ||
+ 		   !strcmp(cmd, "reload")) {
+ 		snprintf(req, sizeof(req), "{\"cmd\":\"%s\"}", cmd);
+diff --git a/src/motors.h b/src/motors.h
+index 72ebe7c..fbb8c63 100644
+--- a/src/motors.h
++++ b/src/motors.h
+@@ -3,6 +3,7 @@
+ #define MOTORS_H
+ 
+ #include <stdbool.h>
++#include <stdint.h>
+ #include <stddef.h>
+ 
+ #ifndef MOTORS_VERSION
+@@ -50,7 +51,16 @@ struct motor_cfg {
+  * inversion, limits, presets and speed policy. Coils must be off whenever an
+  * axis is idle.
+  */
++/* Backends whose channels share one hardware transaction. */
++struct motion {
++	int64_t created;
++	int x, y, speed, timeout;
++	char op;
++};
++
+ struct motor_backend {
++	int (*transact)(const struct motion *);
++	int (*refresh)(void);
+ 	const char *name;
+ 	unsigned caps;
+ 	int min_move; /* shorter moves are accepted and ignored */
+diff --git a/src/proto.c b/src/proto.c
+index a843078..1d28703 100644
+--- a/src/proto.c
++++ b/src/proto.c
+@@ -1,4 +1,5 @@
+ #include <ctype.h>
++#include <math.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -98,7 +99,7 @@ int proto_parse(const char *line, struct req *r)
+ 		} else {
+ 			k->type = KV_NUM;
+ 			k->num = strtod(p, &end);
+-			if (end == p)
++			if (end == p || !isfinite(k->num))
+ 				return -1;
+ 			p = end;
+ 		}
+@@ -138,7 +139,7 @@ bool req_int(const struct req *r, const char *key, int *out)
+ {
+ 	double d;
+ 
+-	if (!req_num(r, key, &d))
++	if (!req_num(r, key, &d) || d < -2147483647 || d > 2147483647)
+ 		return false;
+ 	*out = (int)(d < 0 ? d - 0.5 : d + 0.5);
+ 	return true;
+diff --git a/tests/test_engine.c b/tests/test_engine.c
+index 78ed78c..8022880 100644
+--- a/tests/test_engine.c
++++ b/tests/test_engine.c
+@@ -454,6 +454,19 @@ static void test_ircut_caps(void)
+ 	fb.caps &= ~MOTOR_CAP_IRCUT;
+ }
+ 
++static void test_partial_after_diagonal(void)
++{
++	setup(false, false);
++	clk = last = 2147483600L;
++	CHECK(engine_continuous(&e, 0.2, 0.1, 750, clk) == 0);
++	run(100);
++	CHECK(fa[AX_PAN].active && fa[AX_TILT].active);
++	CHECK(engine_goto(&e, true, 300, false, 0, 100) == 0);
++	run(800);
++	CHECK(!fa[AX_TILT].active && !e.cont[AX_TILT]);
++	CHECK(!e.lease_deadline);
++}
++
+ int main(void)
+ {
+ 	test_goto_and_clamp();
+@@ -462,6 +475,7 @@ int main(void)
+ 	test_speed_limit();
+ 	test_stop();
+ 	test_continuous_lease();
++	test_partial_after_diagonal();
+ 	test_calibrate();
+ 	test_calibrate_slow_slam();
+ 	test_calibrate_home_sensor();

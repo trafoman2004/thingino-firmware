@@ -30,7 +30,9 @@ jobs:
           set -eo pipefail
           git config --global --add safe.directory '*'
           mkdir -p logs
-          if ! command -v docker; then apt-get update && apt-get install -y docker-cli; fi
+          apt-get update
+          apt-get install -y --no-install-recommends qemu-user squashfs-tools
+          sh mc510-motors-v2/scripts/native.sh 2>&1 | tee logs/native.log
           if id=$(docker create ghcr.io/themactep/thingino-dl:latest); then
             docker cp "$id:/dl" "$PWD/dl"
             docker rm "$id"
@@ -38,6 +40,9 @@ jobs:
           make fast 2>&1 | tee logs/build.log
       - name: Verify and collect
         run: bash mc510-motors-v2/scripts/verify.sh
+      - name: Hash logs
+        if: always()
+        run: cd logs && sha256sum *.log > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:

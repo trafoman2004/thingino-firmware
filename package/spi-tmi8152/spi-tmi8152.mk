@@ -28,4 +28,11 @@ define SPI_TMI8152_INSTALL_TARGET_CMDS
 endef
 
 $(eval $(kernel-module))
+ifeq ($(BR2_PACKAGE_THINGINO_MOTORS_MC510),y)
+define SPI_TMI8152_MC510_PATCH
+	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_THINGINO_PATH)/mc510-motors-v2/patches spi-tmi8152.patch
+endef
+SPI_TMI8152_POST_PATCH_HOOKS += SPI_TMI8152_MC510_PATCH
+endif
+
 $(eval $(generic-package))

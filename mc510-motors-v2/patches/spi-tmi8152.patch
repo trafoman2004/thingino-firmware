@@ -1,0 +1,162 @@
+Signed-off-by: O barbudo me bloqueou. <ailton.contato@gmail.com>
+
+diff --git a/motor.c b/motor.c
+index 7758e56..770e99d 100644
+--- a/motor.c
++++ b/motor.c
+@@ -92,15 +92,18 @@ struct motor_state {
+ 
+ /* Module parameters */
+ static int hmaxstep = 7850;
+-static int vmaxstep = 2730;
++static int vmaxstep = 4200;
+ static int x_channel = 1;
+ static int y_channel = 0;
+ static int max_speed = 1000;
+ static int home_position_center = 1;
+ static int center_x_override = -1;
+-static int center_y_override = -1;
++static int center_y_override = 2218;
+ static int invert_x = 0;
+ static int invert_y = 0;
++static DEFINE_MUTEX(motion_lock);
++static bool timed_out;
++static unsigned int generation;
+ static int move_timeout_ms = 15000;
+ module_param(hmaxstep, int, 0644);
+ MODULE_PARM_DESC(hmaxstep, "Maximum horizontal (X-axis) steps");
+@@ -111,7 +114,7 @@ MODULE_PARM_DESC(x_channel, "Hardware channel for X-axis (0 or 1, default 1)");
+ module_param(y_channel, int, 0444);
+ MODULE_PARM_DESC(y_channel, "Hardware channel for Y-axis (0 or 1, default 0)");
+ module_param(max_speed, int, 0644);
+-MODULE_PARM_DESC(max_speed, "Maximum motor speed (default 430)");
++MODULE_PARM_DESC(max_speed, "Maximum motor speed (default 1000)");
+ module_param(home_position_center, int, 0644);
+ MODULE_PARM_DESC(home_position_center, "Move to center position before setting home (1=yes, 0=no, default 1)");
+ module_param(center_x_override, int, 0644);
+@@ -156,10 +159,17 @@ static int motor_monitor_fn(void *data)
+ 	int x_pos, y_pos;
+ 	int prev_x_pos = 0, prev_y_pos = 0;
+ 	int stable_count = 0;
++	unsigned int seen = 0;
+ 
+ 	pr_debug("Motor monitor thread started\n");
+ 
+ 	while (!kthread_should_stop()) {
++		mutex_lock(&motion_lock);
++		if (seen != generation) {
++			seen = generation;
++			stable_count = 0;
++			prev_x_pos = prev_y_pos = -1;
++		}
+ 		if (motor.running) {
+ 			if (move_timeout_ms > 0 && motor.move_deadline_jiffies &&
+ 			    time_after(jiffies, motor.move_deadline_jiffies)) {
+@@ -168,6 +178,8 @@ static int motor_monitor_fn(void *data)
+ 				motor_stop();
+ 				motor.move_deadline_jiffies = 0;
+ 				motor.homed = false;
++				timed_out = true;
++				mutex_unlock(&motion_lock);
+ 				continue;
+ 			}
+ 			motor_read_position(&x_pos, &y_pos);
+@@ -198,6 +210,7 @@ static int motor_monitor_fn(void *data)
+ 			/* Reset when motor not running */
+ 			stable_count = 0;
+ 		}
++		mutex_unlock(&motion_lock);
+ 		msleep(100);
+ 	}
+ 
+@@ -393,6 +406,8 @@ static void motor_move_steps(int x_steps, int y_steps)
+ 	mutex_unlock(&tmi8152_spi_lock);
+ 
+ 	/* Set motor running flag to start monitoring */
++	generation++;
++	timed_out = false;
+ 	motor.running = true;
+ 	if (move_timeout_ms > 0)
+ 		motor.move_deadline_jiffies = jiffies +
+@@ -481,13 +496,23 @@ static int wait_for_motor_idle(const char *phase, int timeout_ms)
+ 		timeout_ms = HOMING_PHASE_TIMEOUT_MS;
+ 
+ 	loops = DIV_ROUND_UP(timeout_ms, HOMING_POLL_INTERVAL_MS);
+-	while (motor.running && loops-- > 0)
++	for (;;) {
++		mutex_lock(&motion_lock);
++		if (!motor.running) {
++			int ret = timed_out ? -ETIMEDOUT : 0;
++			mutex_unlock(&motion_lock);
++			if (ret)
++				return ret;
++			break;
++		}
++		if (!loops--) {
++			pr_err("Homing timeout while %s\n", phase);
++			motor_stop();
++			mutex_unlock(&motion_lock);
++			return -ETIMEDOUT;
++		}
++		mutex_unlock(&motion_lock);
+ 		msleep(HOMING_POLL_INTERVAL_MS);
+-
+-	if (motor.running) {
+-		pr_err("Homing timeout while %s\n", phase);
+-		motor.running = false;
+-		return -ETIMEDOUT;
+ 	}
+ 
+ 	pr_debug("Homing %s completed\n", phase);
+@@ -500,7 +525,9 @@ static int homing_phase(int x_steps, int y_steps, const char *phase)
+ 		return 0;
+ 
+ 	pr_debug("Homing phase %s: x=%d, y=%d\n", phase, x_steps, y_steps);
++	mutex_lock(&motion_lock);
+ 	motor_move_steps(x_steps, y_steps);
++	mutex_unlock(&motion_lock);
+ 	return wait_for_motor_idle(phase, HOMING_PHASE_TIMEOUT_MS);
+ }
+ 
+@@ -702,7 +729,10 @@ static long motor_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 	switch (cmd) {
+ 	case MOTOR_STOP:
+ 		pr_debug("MOTOR_STOP\n");
+-		motor_stop();
++		mutex_lock(&motion_lock);
++		if (motor.running)
++			motor_stop();
++		mutex_unlock(&motion_lock);
+ 		break;
+ 
+ 	case MOTOR_MOVE:
+@@ -715,7 +745,13 @@ static long motor_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 		pr_debug("MOTOR_MOVE: x=%d, y=%d\n", steps.x, steps.y);
+ 
+ 		/* Execute motor movement */
++		mutex_lock(&motion_lock);
++		if (motor.running) {
++			mutex_unlock(&motion_lock);
++			return -EBUSY;
++		}
+ 		motor_move_steps(steps.x, steps.y);
++		mutex_unlock(&motion_lock);
+ 
+ 		break;
+ 
+@@ -724,6 +760,7 @@ static long motor_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 
+ 		/* Populate status message */
+ 		memset(&msg, 0, sizeof(msg));
++		mutex_lock(&motion_lock);
+ 		msg.x = motor.x_pos;
+ 		msg.y = motor.y_pos;
+ 		msg.status = motor.running ? MOTOR_IS_RUNNING : MOTOR_IS_STOP;
+@@ -732,6 +769,7 @@ static long motor_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 		msg.y_max_steps = motor.y_max;
+ 		msg.inversion_state = 0;  /* Not implemented yet */
+ 
++		mutex_unlock(&motion_lock);
+ 		/* Copy status to userspace */
+ 		if (copy_to_user((void __user *)arg, &msg, sizeof(msg))) {
+ 			pr_err("Failed to copy status to userspace\n");

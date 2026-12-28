@@ -19,6 +19,7 @@
     "wlan": 51
   },
   "motors": {
+    "driver": "vendor",
     "gpio_invert": false,
     "gpio_pan": "",
     "gpio_power": 38,
@@ -26,7 +27,7 @@
     "gpio_tilt": "",
     "homing": true,
     "invert_x": false,
-    "invert_y": true,
+    "invert_y": false,
     "is_spi": true,
     "presets": [
       {
@@ -36,8 +37,8 @@
         "description": "Home"
       }
     ],
-    "speed_pan": 430,
-    "speed_tilt": 430,
+    "speed_pan": 1000,
+    "speed_tilt": 1000,
     "steps_pan": 7850,
     "steps_tilt": 4200
   }

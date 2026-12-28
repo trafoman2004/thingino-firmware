@@ -1,0 +1,716 @@
+Signed-off-by: O barbudo me bloqueou. <ailton.contato@gmail.com>
+
+diff --git a/res/onvif.json b/res/onvif.json
+index 56dfbd3..a34e608 100644
+--- a/res/onvif.json
++++ b/res/onvif.json
+@@ -116,16 +116,16 @@
+     "is_moving": "/bin/motors busy",
+     "jump_to_abs": "/bin/motors goto %f %f",
+     "jump_to_rel": "/bin/motors move %f %f",
+-    "max_step_x": 4000,
+-    "max_step_y": 2000,
++    "max_step_x": 7850,
++    "max_step_y": 4200,
+     "max_step_z": 0,
+     "min_step_x": 0,
+     "min_step_y": 0,
+     "min_step_z": 0,
+     "move_both": "/bin/motors goto %f %f",
+-    "move_x_speed": "/bin/motors continuous %f 0 --lease 60000",
+-    "move_y_speed": "/bin/motors continuous 0 %f --lease 60000",
+-    "move_both_speed": "/bin/motors continuous %f %f --lease 60000",
++    "move_x_speed": "/bin/motors continuous %f 0 --lease 750",
++    "move_y_speed": "/bin/motors continuous 0 %f --lease 750",
++    "move_both_speed": "/bin/motors continuous %f %f --lease 750",
+     "move_in": "/sbin/ptz_zoom_in",
+     "move_out": "/sbin/ptz_zoom_out",
+     "move_preset": "/sbin/ptz_presets %d > /dev/null",
+@@ -138,7 +138,7 @@
+     "remove_preset": "/sbin/ptz_presets -r %d > /dev/null",
+     "reverse_mode": "OFF",
+     "reverse_supported": true,
+-    "set_home_position": "/sbin/ptz_set_home",
++    "set_home_position": "/bin/motors preset save 0 Home",
+     "set_preset": "/sbin/ptz_presets -a %d %s > /dev/null",
+     "tilt_inverted": false,
+     "tilt_max": 90,
+diff --git a/res/onvif.json.template b/res/onvif.json.template
+index b3fbd6d..143174e 100644
+--- a/res/onvif.json.template
++++ b/res/onvif.json.template
+@@ -92,9 +92,9 @@
+     "ptz": {
+         "enable": 1,
+         "min_step_x": 0,
+-        "max_step_x": 4000,
++        "max_step_x": 7850,
+         "min_step_y": 0,
+-        "max_step_y": 2000,
++        "max_step_y": 4200,
+         "min_step_z": 0,
+         "max_step_z": 0,
+         "pan_min": -180.0,
+@@ -114,16 +114,16 @@
+         "move_x": "/bin/motors goto %f -",
+         "move_y": "/bin/motors goto - %f",
+         "move_both": "/bin/motors goto %f %f",
+-        "move_x_speed": "/bin/motors continuous %f 0 --lease 60000",
+-        "move_y_speed": "/bin/motors continuous 0 %f --lease 60000",
+-        "move_both_speed": "/bin/motors continuous %f %f --lease 60000",
++        "move_x_speed": "/bin/motors continuous %f 0 --lease 750",
++        "move_y_speed": "/bin/motors continuous 0 %f --lease 750",
++        "move_both_speed": "/bin/motors continuous %f %f --lease 750",
+         "move_in": "/sbin/ptz_zoom_in",
+         "move_out": "/sbin/ptz_zoom_out",
+         "move_stop": "/bin/motors stop",
+         "move_preset": "/sbin/ptz_presets %d > /dev/null",
+         "goto_home_position": "/bin/motors home",
+         "set_preset": "/sbin/ptz_presets -a %d %s > /dev/null",
+-        "set_home_position": "/sbin/ptz_set_home",
++        "set_home_position": "/bin/motors preset save 0 Home",
+         "remove_preset": "/sbin/ptz_presets -r %d > /dev/null",
+         "jump_to_abs": "/bin/motors goto %f %f",
+         "jump_to_rel": "/bin/motors move %f %f",
+diff --git a/res/ptz_service_files/GetCompatibleConfigurations.xml b/res/ptz_service_files/GetCompatibleConfigurations.xml
+index 2d774e1..5a1eecb 100644
+--- a/res/ptz_service_files/GetCompatibleConfigurations.xml
++++ b/res/ptz_service_files/GetCompatibleConfigurations.xml
+@@ -24,7 +24,7 @@
+                     <tt:Zoom x="1.0"
+                              space="http://www.onvif.org/ver10/tptz/ZoomSpaces/ZoomGenericSpeedSpace"/>
+                 </tt:DefaultPTZSpeed>
+-                <tt:DefaultPTZTimeout>PT00H00M05S</tt:DefaultPTZTimeout>
++                <tt:DefaultPTZTimeout>PT0.75S</tt:DefaultPTZTimeout>
+                 <tt:PanTiltLimits>
+                     <tt:Range>
+                         <tt:URI>http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace</tt:URI>
+diff --git a/res/ptz_service_files/GetConfiguration.xml b/res/ptz_service_files/GetConfiguration.xml
+index 0ad89cd..ae29568 100644
+--- a/res/ptz_service_files/GetConfiguration.xml
++++ b/res/ptz_service_files/GetConfiguration.xml
+@@ -23,7 +23,7 @@
+                                 space="http://www.onvif.org/ver10/tptz/PanTiltSpaces/GenericSpeedSpace"/>
+ %ZOOM_SPEED%
+                 </tt:DefaultPTZSpeed>
+-                <tt:DefaultPTZTimeout>PT00H00M05S</tt:DefaultPTZTimeout>
++                <tt:DefaultPTZTimeout>PT0.75S</tt:DefaultPTZTimeout>
+                 <tt:PanTiltLimits>
+                     <tt:Range>
+                         <tt:URI>http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace</tt:URI>
+diff --git a/res/ptz_service_files/GetConfigurationOptions.xml b/res/ptz_service_files/GetConfigurationOptions.xml
+index d164dd8..5563b3f 100644
+--- a/res/ptz_service_files/GetConfigurationOptions.xml
++++ b/res/ptz_service_files/GetConfigurationOptions.xml
+@@ -74,8 +74,8 @@
+ %ZOOM_SPEED_SPACE%
+                 </tt:Spaces>
+                 <tt:PTZTimeout>
+-                    <tt:Min>PT00H00M01S</tt:Min>
+-                    <tt:Max>PT00H01M40S</tt:Max>
++                    <tt:Min>PT0.1S</tt:Min>
++                    <tt:Max>PT0.75S</tt:Max>
+                 </tt:PTZTimeout>
+                 <tt:PTControlDirection>
+                     <tt:EFlip>
+diff --git a/res/ptz_service_files/GetConfigurations.xml b/res/ptz_service_files/GetConfigurations.xml
+index a887b10..122b866 100644
+--- a/res/ptz_service_files/GetConfigurations.xml
++++ b/res/ptz_service_files/GetConfigurations.xml
+@@ -23,7 +23,7 @@
+                                 space="http://www.onvif.org/ver10/tptz/PanTiltSpaces/GenericSpeedSpace"/>
+ %ZOOM_SPEED%
+                 </tt:DefaultPTZSpeed>
+-                <tt:DefaultPTZTimeout>PT00H00M05S</tt:DefaultPTZTimeout>
++                <tt:DefaultPTZTimeout>PT0.75S</tt:DefaultPTZTimeout>
+                 <tt:PanTiltLimits>
+                     <tt:Range>
+                         <tt:URI>http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace</tt:URI>
+diff --git a/src/conf.c b/src/conf.c
+index 66691fa..b5d00a4 100644
+--- a/src/conf.c
++++ b/src/conf.c
+@@ -1375,6 +1375,11 @@ int process_json_conf_file(char *file)
+         }
+     }
+ 
++    // Motors V2 exposes logical coordinates for both moves and status.
++    // Its daemon owns invert_x/y and the preview flips.
++    service_ctx.ptz_node.pan_inverted = false;
++    service_ctx.ptz_node.tilt_inverted = false;
++
+     // Load relays configuration from main configuration file
+     value = get_object_item(json_file, "relays");
+     if (value && value->type == JSON_ARRAY) {
+diff --git a/src/onvif_simple_server.c b/src/onvif_simple_server.c
+index 63cf733..0564b5a 100644
+--- a/src/onvif_simple_server.c
++++ b/src/onvif_simple_server.c
+@@ -105,8 +105,16 @@ void print_usage(char *progname)
+     fprintf(stderr, "\t\tprint this help\n");
+ }
+ 
++#include <time.h>
+ int main(int argc, char **argv)
+ {
++    struct timespec started;
++    char timestamp[32];
++    if (clock_gettime(CLOCK_MONOTONIC, &started) < 0)
++        return EXIT_FAILURE;
++    snprintf(timestamp, sizeof(timestamp), "%lld", (long long)started.tv_sec * 1000000 + started.tv_nsec / 1000);
++    if (setenv("PTZ_CREATED", timestamp, 1))
++        return EXIT_FAILURE;
+     char *tmp;
+     int errno;
+     char *endptr;
+diff --git a/src/ptz_service.c b/src/ptz_service.c
+index 609f6c6..ed218d6 100644
+--- a/src/ptz_service.c
++++ b/src/ptz_service.c
+@@ -1128,7 +1128,10 @@ int ptz_goto_preset()
+             send_action_failed_fault("ptz_service", -3);
+             return -3;
+         }
+-        run_command_silent(service_ctx.ptz_node.goto_home_position);
++        if (run_command_silent(service_ctx.ptz_node.goto_home_position) != 0) {
++            send_action_failed_fault("ptz_service", -3);
++            return -3;
++        }
+         long size = cat(NULL, "ptz_service_files/GotoPreset.xml", 0);
+         output_http_headers(size);
+         return cat("stdout", "ptz_service_files/GotoPreset.xml", 0);
+@@ -1159,7 +1162,10 @@ int ptz_goto_preset()
+     }
+ 
+     sprintf(sys_command, service_ctx.ptz_node.move_preset, preset_number);
+-    run_command_silent(sys_command);
++    if (run_command_silent(sys_command) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
++    }
+     long size = cat(NULL, "ptz_service_files/GotoPreset.xml", 0);
+ 
+     output_http_headers(size);
+@@ -1196,7 +1202,10 @@ int ptz_goto_home_position()
+         send_action_failed_fault("ptz_service", -3);
+         return -3;
+     }
+-    run_command_silent(service_ctx.ptz_node.goto_home_position);
++    if (run_command_silent(service_ctx.ptz_node.goto_home_position) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
++    }
+ 
+     long size = cat(NULL, "ptz_service_files/GotoHomePosition.xml", 0);
+ 
+@@ -1215,7 +1224,6 @@ int ptz_continuous_move()
+     int pantilt_present = 0;
+     int zoom_present = 0;
+     char sys_command[MAX_LEN];
+-    int ret = -1;
+     mxml_node_t *node;
+ 
+     log_debug("PTZ: ContinuousMove called");
+@@ -1277,11 +1285,21 @@ int ptz_continuous_move()
+             int pan_has = 0;
+             int tilt_has = 0;
+             if (x != NULL) {
+-                pan_onvif = atof(x);
++                char *end;
++                pan_onvif = strtod(x, &end);
++                if (end == x || *end || !isfinite(pan_onvif) || fabs(pan_onvif) > 1.0) {
++                    send_action_failed_fault("ptz_service", -3);
++                    return -3;
++                }
+                 pan_has = 1;
+             }
+             if (y != NULL) {
+-                tilt_onvif = atof(y);
++                char *end;
++                tilt_onvif = strtod(y, &end);
++                if (end == y || *end || !isfinite(tilt_onvif) || fabs(tilt_onvif) > 1.0) {
++                    send_action_failed_fault("ptz_service", -3);
++                    return -3;
++                }
+                 tilt_has = 1;
+             }
+             if (pan_has || tilt_has) {
+@@ -1332,119 +1350,52 @@ int ptz_continuous_move()
+         }
+     }
+ 
+-    // Parse velocities first
+-    if (x != NULL)
+-        log_debug("PTZ: ContinuousMove X velocity (normalized): %f", dx);
+-
+-    if (y != NULL)
+-        log_debug("PTZ: ContinuousMove Y velocity (normalized): %f", dy);
+-
+-    // Check if we have diagonal movement (both X and Y non-zero) and move_both command is configured
+-    int has_diagonal = (x != NULL && dx != 0.0 && y != NULL && dy != 0.0);
+-    int use_both = has_diagonal && (service_ctx.ptz_node.move_both != NULL);
+-    int has_x_only = (x != NULL && dx != 0.0 && (y == NULL || dy == 0.0));
+-    int has_y_only = (y != NULL && dy != 0.0 && (x == NULL || dx == 0.0));
+-
+-    // Calculate target positions based on velocity direction.
+-    // dx/dy were already converted to the machine (raw counter) frame by
+-    // ptz_onvif_to_machine_units(), which mirrors/negates for inverted
+-    // axes, so their sign alone picks the correct machine-frame end of
+-    // travel: positive -> steps_max, negative -> steps_min.
+-    double x_target = 0.0;
+-    double y_target = 0.0;
+-
+-    if (x != NULL && dx != 0.0) {
+-        if (dx > 0.0) {
+-            x_target = service_ctx.ptz_node.max_step_x;
+-        } else {
+-            x_target = service_ctx.ptz_node.min_step_x;
+-        }
++    if (!pantilt_present || (!x && !y) || (zoom_present && (dz != 0.0 || !z || atof(z) != 0.0)) ||
++        !service_ctx.ptz_node.move_both_speed || !service_ctx.ptz_node.move_x_speed ||
++        !service_ctx.ptz_node.move_y_speed || !service_ctx.ptz_node.move_stop) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
+     }
+-
+-    if (y != NULL && dy != 0.0) {
+-        if (dy > 0.0) {
+-            y_target = service_ctx.ptz_node.max_step_y;
+-        } else {
+-            y_target = service_ctx.ptz_node.min_step_y;
++    if (dx != 0.0 || dy != 0.0) {
++        const char *duration = get_element("Timeout", "Body");
++        int ms = 750;
++        if (duration) {
++            // Accept seconds or the common PT00H00MxxS form. Cap long holds.
++            const char *seconds = !strncmp(duration, "PT00H00M", 8) ? duration + 8 :
++                                  !strncmp(duration, "PT", 2) ? duration + 2 : "";
++            char *end;
++            double v = strtod(seconds, &end);
++            if (seconds == end || strcmp(end, "S") || !isfinite(v) || v < 0.001) {
++                send_action_failed_fault("ptz_service", -3);
++                return -3;
++            }
++            if (v < 0.750)
++                ms = (int)(v * 1000);
+         }
+-    }
+-
+-    // Execute movement commands based on what's needed
+-    if (has_diagonal && service_ctx.ptz_node.move_both_speed != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_both_speed, ptz_continuous_speed(vx, dx), ptz_continuous_speed(vy, dy));
+-        log_debug("PTZ: Executing move_both_speed command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (use_both) {
+-        // Use single command for true diagonal movement
+-        sprintf(sys_command, service_ctx.ptz_node.move_both, x_target, y_target);
+-        log_debug("PTZ: Executing move_both command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_x_only && service_ctx.ptz_node.move_x_speed != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_x_speed, ptz_continuous_speed(vx, dx));
+-        log_debug("PTZ: Executing move_x_speed command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_x_only) {
+-        // X movement only
+-        if (service_ctx.ptz_node.move_x == NULL) {
++        char value[8];
++        snprintf(value, sizeof(value), "%d", ms);
++        if (setenv("PTZ_TIMEOUT_MS", value, 1) != 0) {
+             send_action_failed_fault("ptz_service", -3);
+             return -3;
+         }
+-        sprintf(sys_command, service_ctx.ptz_node.move_x, x_target);
+-        log_debug("PTZ: Executing move_x command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_y_only && service_ctx.ptz_node.move_y_speed != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_y_speed, ptz_continuous_speed(vy, dy));
+-        log_debug("PTZ: Executing move_y_speed command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    } else if (has_y_only) {
+-        // Y movement only
+-        if (service_ctx.ptz_node.move_y == NULL) {
+-            send_action_failed_fault("ptz_service", -4);
+-            return -4;
+-        }
+-        sprintf(sys_command, service_ctx.ptz_node.move_y, y_target);
+-        log_debug("PTZ: Executing move_y command: %s", sys_command);
+-        run_command_silent(sys_command);
+-        ret = 0;
+     }
+ 
+-    if (z != NULL) {
+-        if (dz > 0.0) {
+-            if (service_ctx.ptz_node.move_in == NULL) {
+-                send_action_failed_fault("ptz_service", -7);
+-                return -7;
+-            }
+-            sprintf(sys_command, service_ctx.ptz_node.move_in, dz);
+-            run_command_silent(sys_command);
+-            ret = 0;
+-        } else if (dz < 0.0) {
+-            if (service_ctx.ptz_node.move_out == NULL) {
+-                send_action_failed_fault("ptz_service", -8);
+-                return -8;
+-            }
+-            sprintf(sys_command, service_ctx.ptz_node.move_out, -dz);
+-            run_command_silent(sys_command);
+-            ret = 0;
+-        }
+-    }
++    /* A missing axis is stationary. This profile never falls back to
++     * an absolute move to an end stop, even on a partial configuration. */
++    int len;
++    if (dx != 0.0 && dy != 0.0)
++        len = snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.move_both_speed,
++                       ptz_continuous_speed(vx, dx), ptz_continuous_speed(vy, dy));
++    else if (dx != 0.0)
++        len = snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.move_x_speed, ptz_continuous_speed(vx, dx));
++    else if (dy != 0.0)
++        len = snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.move_y_speed, ptz_continuous_speed(vy, dy));
++    else
++        len = snprintf(sys_command, sizeof(sys_command), "%s", service_ctx.ptz_node.move_stop);
+ 
+-    // Per spec: zero velocity in an axis shall stop that axis
+-    if (pantilt_present && x != NULL && y != NULL && dx == 0.0 && dy == 0.0 && service_ctx.ptz_node.move_stop != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "pantilt");
+-        log_debug("PTZ: Stopping pan/tilt due to zero velocity");
+-        run_command_silent(sys_command);
+-        ret = 0;
+-    }
+-    if (zoom_present && z != NULL && dz == 0.0 && service_ctx.ptz_node.move_stop != NULL) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "zoom");
+-        log_debug("PTZ: Stopping zoom due to zero velocity");
+-        run_command_silent(sys_command);
+-        ret = 0;
++    if (len <= 0 || (size_t)len >= sizeof(sys_command) || run_command_silent(sys_command) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
+     }
+ 
+     long size = cat(NULL, "ptz_service_files/ContinuousMove.xml", 0);
+@@ -1677,7 +1628,16 @@ int ptz_relative_move()
+     }
+ 
+     if (ret == 0) {
+-        run_command_silent(sys_command);
++        if (pt_speed > 0 && isfinite(pt_speed)) {
++            char speed[12];
++            snprintf(speed, sizeof(speed), "%d", (int)(pt_speed * 1000 + 0.5));
++            if (setenv("PTZ_SPEED", speed, 1))
++                return -3;
++        }
++        if (run_command_silent(sys_command) != 0) {
++            send_action_failed_fault("ptz_service", -3);
++            return -3;
++        }
+ 
+         long size = cat(NULL, "ptz_service_files/RelativeMove.xml", 0);
+ 
+@@ -1748,8 +1708,13 @@ int ptz_absolute_move()
+                 x = get_attribute(pan_tilt_node, "x");
+                 y = get_attribute(pan_tilt_node, "y");
+                 if ((x != NULL) && (y != NULL)) {
+-                    double pan_onvif = atof(x);
+-                    double tilt_onvif = atof(y);
++                    char *ex, *ey;
++                    double pan_onvif = strtod(x, &ex);
++                    double tilt_onvif = strtod(y, &ey);
++                    if (x == ex || y == ey || *ex || *ey || !isfinite(pan_onvif) || !isfinite(tilt_onvif)) {
++                        ptz_send_invalid_position();
++                        return -5;
++                    }
+                     if (ptz_position_out_of_range(pan_onvif, -1.0, 1.0) || ptz_position_out_of_range(tilt_onvif, -1.0, 1.0)) {
+                         ptz_send_invalid_position();
+                         return -5;
+@@ -1777,8 +1742,13 @@ int ptz_absolute_move()
+                 x = get_attribute(pan_tilt_node, "x");
+                 y = get_attribute(pan_tilt_node, "y");
+                 if ((x != NULL) && (y != NULL)) {
+-                    double pan_onvif = atof(x);
+-                    double tilt_onvif = atof(y);
++                    char *ex, *ey;
++                    double pan_onvif = strtod(x, &ex);
++                    double tilt_onvif = strtod(y, &ey);
++                    if (x == ex || y == ey || *ex || *ey || !isfinite(pan_onvif) || !isfinite(tilt_onvif)) {
++                        ptz_send_invalid_position();
++                        return -5;
++                    }
+                     if (ptz_position_out_of_range(pan_onvif, service_ctx.ptz_node.pan_min, service_ctx.ptz_node.pan_max)
+                         || ptz_position_out_of_range(tilt_onvif, service_ctx.ptz_node.tilt_min, service_ctx.ptz_node.tilt_max)) {
+                         ptz_send_invalid_position();
+@@ -1879,7 +1849,7 @@ int ptz_absolute_move()
+         }
+     }
+ 
+-    if (!pantilt_present && !zoom_present) {
++    if (!pantilt_present || zoom_present) {
+         ret = -4;
+     } else {
+         // Conversions already done above directly to machine units
+@@ -1902,7 +1872,16 @@ int ptz_absolute_move()
+     }
+ 
+     if (ret == 0) {
+-        run_command_silent(sys_command);
++        if (pt_speed > 0 && isfinite(pt_speed)) {
++            char speed[12];
++            snprintf(speed, sizeof(speed), "%d", (int)(pt_speed * 1000 + 0.5));
++            if (setenv("PTZ_SPEED", speed, 1))
++                return -3;
++        }
++        if (run_command_silent(sys_command) != 0) {
++            send_action_failed_fault("ptz_service", -3);
++            return -3;
++        }
+ 
+         long size = cat(NULL, "ptz_service_files/AbsoluteMove.xml", 0);
+ 
+@@ -1918,10 +1897,8 @@ int ptz_absolute_move()
+ 
+ int ptz_stop()
+ {
+-    char sys_command[MAX_LEN];
+     mxml_node_t *node;
+     int pantilt = 1;
+-    int zoom = 1;
+ 
+     node = get_element_ptr(NULL, "ProfileToken", "Body");
+     if ((node == NULL) || !ptz_profile_exists()) {
+@@ -1950,24 +1927,12 @@ int ptz_stop()
+     }
+ 
+     const char *pantilt_node = get_element("PanTilt", "Body");
+-    if ((pantilt_node != NULL) && (strcasecmp("false", pantilt_node) == 0)) {
++    if ((pantilt_node != NULL) && (strcasecmp("false", pantilt_node) == 0 || strcmp("0", pantilt_node) == 0)) {
+         pantilt = 0;
+     }
+-    const char *zoom_node = get_element("Zoom", "Body");
+-    if ((zoom_node != NULL) && (strcasecmp("false", zoom_node) == 0)) {
+-        zoom = 0;
+-    }
+-
+-    if (pantilt && zoom) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "all");
+-        log_debug("PTZ: Executing stop command: %s", sys_command);
+-        run_command_silent(sys_command);
+-    } else if (pantilt) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "pantilt");
+-        run_command_silent(sys_command);
+-    } else if (zoom) {
+-        sprintf(sys_command, service_ctx.ptz_node.move_stop, "zoom");
+-        run_command_silent(sys_command);
++    if (pantilt && run_command_silent(service_ctx.ptz_node.move_stop) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
+     }
+ 
+     long size = cat(NULL, "ptz_service_files/Stop.xml", 0);
+@@ -2139,63 +2104,6 @@ static void shell_single_quote(const char *src, char *dst, size_t dst_size)
+     dst[used] = '\0';
+ }
+ 
+-// Capture the current PTZ pose into the ONVIF home position, stored as the
+-// first PTZ preset (motors.presets[0]) in /etc/thingino.json. Creates a Home
+-// entry when the presets array is empty; an existing first preset keeps its
+-// id/description.
+-static int set_home_from_current_position(void)
+-{
+-    int x = -1, y = -1;
+-    char buf[64];
+-    FILE *fp;
+-
+-    if (service_ctx.ptz_node.get_position == NULL)
+-        return -1;
+-    fp = popen(service_ctx.ptz_node.get_position, "r");
+-    if (fp == NULL)
+-        return -1;
+-    if (fgets(buf, sizeof(buf), fp) == NULL || sscanf(buf, "%d,%d", &x, &y) != 2) {
+-        pclose(fp);
+-        return -1;
+-    }
+-    pclose(fp);
+-
+-    JsonValue *config = load_config("/etc/thingino.json");
+-    if (config == NULL)
+-        return -1;
+-
+-    JsonValue *motors = get_object_item(config, "motors");
+-    if (motors == NULL) {
+-        motors = create_json_value(JSON_OBJECT);
+-        if (motors == NULL) {
+-            free_json_value(config);
+-            return -1;
+-        }
+-        add_to_object(config, "motors", motors);
+-    }
+-    JsonValue *presets = get_object_item(motors, "presets");
+-    if (presets == NULL || presets->type != JSON_ARRAY) {
+-        presets = create_json_value(JSON_ARRAY);
+-        if (presets == NULL) {
+-            free_json_value(config);
+-            return -1;
+-        }
+-        add_to_object(motors, "presets", presets);
+-    }
+-    if (get_array_size(presets) == 0) {
+-        set_nested_item(config, "motors.presets.0.id", "0");
+-        set_nested_item(config, "motors.presets.0.description", "Home");
+-    }
+-    snprintf(buf, sizeof(buf), "%d", x);
+-    set_nested_item(config, "motors.presets.0.x", buf);
+-    snprintf(buf, sizeof(buf), "%d", y);
+-    set_nested_item(config, "motors.presets.0.y", buf);
+-
+-    int rc = save_config("/etc/thingino.json", config);
+-    free_json_value(config);
+-    return rc ? 0 : -1;
+-}
+-
+ int ptz_set_preset()
+ {
+     int i;
+@@ -2270,15 +2178,13 @@ int ptz_set_preset()
+ 
+     if (preset_token != NULL && strcasecmp(preset_token, "home") == 0) {
+         // SetPreset with the "home" token updates the home position, which
+-        // lives in /etc/thingino.json as the first preset (motors.presets[0]).
++        // lives in /etc/thingino.json as the preset with id 0.
+         // TinyCam sends exactly this when saving the home preset.
+         destroy_presets();
+-        if (set_home_from_current_position() != 0) {
++        if (run_command_silent(service_ctx.ptz_node.set_home_position) != 0) {
+             send_action_failed_fault("ptz_service", -11);
+             return -11;
+         }
+-        // Refresh the daemon's cached home so GotoHomePosition follows.
+-        run_command_silent("/bin/motors reload");
+         long size = cat(NULL, "ptz_service_files/SetPreset.xml", 2, "%PRESET_TOKEN%", "home");
+         output_http_headers(size);
+         return cat("stdout", "ptz_service_files/SetPreset.xml", 2, "%PRESET_TOKEN%", "home");
+@@ -2377,7 +2283,10 @@ int ptz_set_preset()
+ 
+     // Unhandled race condition
+     sprintf(sys_command, service_ctx.ptz_node.set_preset, preset_number, quoted_name);
+-    run_command_silent(sys_command);
++    if (run_command_silent(sys_command) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
++    }
+     sleep(1);
+ 
+     init_presets();
+@@ -2434,7 +2343,10 @@ int ptz_set_home_position()
+     }
+ 
+     strcpy(sys_command, service_ctx.ptz_node.set_home_position);
+-    run_command_silent(sys_command);
++    if (run_command_silent(sys_command) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
++    }
+ 
+     long size = cat(NULL, "ptz_service_files/SetHomePosition.xml", 0);
+ 
+@@ -2871,7 +2783,10 @@ int ptz_move_and_start_tracking()
+         int preset_number = 0;
+         if (sscanf(preset_token, "PresetToken_%d", &preset_number) == 1) {
+             snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.move_preset, preset_number);
+-            run_command_silent(sys_command);
++            if (run_command_silent(sys_command) != 0) {
++                send_action_failed_fault("ptz_service", -3);
++                return -3;
++            }
+         }
+     } else {
+         // Optional move to PTZVector position
+@@ -2983,7 +2898,10 @@ int ptz_move_and_start_tracking()
+             }
+             if (pantilt_present || zoom_present) {
+                 snprintf(sys_command, sizeof(sys_command), service_ctx.ptz_node.jump_to_abs, dx, dy, dz);
+-                run_command_silent(sys_command);
++                if (run_command_silent(sys_command) != 0) {
++                    send_action_failed_fault("ptz_service", -3);
++                    return -3;
++                }
+             }
+         }
+     }
+@@ -2991,7 +2909,10 @@ int ptz_move_and_start_tracking()
+     // Start tracking
+     strncpy(sys_command, service_ctx.ptz_node.start_tracking, sizeof(sys_command) - 1);
+     sys_command[sizeof(sys_command) - 1] = '\0';
+-    run_command_silent(sys_command);
++    if (run_command_silent(sys_command) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
++    }
+ 
+     long size = cat(NULL, "ptz_service_files/MoveAndStartTracking.xml", 0);
+ 
+@@ -3039,7 +2960,10 @@ int ptz_remove_preset()
+     }
+ 
+     sprintf(sys_command, service_ctx.ptz_node.remove_preset, preset_number);
+-    run_command_silent(sys_command);
++    if (run_command_silent(sys_command) != 0) {
++        send_action_failed_fault("ptz_service", -3);
++        return -3;
++    }
+ 
+     long size = cat(NULL, "ptz_service_files/RemovePreset.xml", 0);
+ 
+diff --git a/src/utils.c b/src/utils.c
+index 3bf4072..745957c 100644
+--- a/src/utils.c
++++ b/src/utils.c
+@@ -681,26 +681,27 @@ int get_ip6_address(char *address, size_t len, const char *name)
+ // Run a backend command with stdout silenced. The CGIs serve the HTTP response
+ // on stdout; ircut/motors scripts print chatter that would corrupt the headers
+ // (uhttpd then kills the CGI: "Bad Gateway").
+-void run_command_silent(const char *command)
++int run_command_silent(const char *command)
+ {
+     int saved, nullfd;
+ 
+     if (!command || !command[0])
+-        return;
++        return -1;
+ 
+     saved = dup(STDOUT_FILENO);
+     if (saved < 0)
+-        return;
++        return -1;
+     nullfd = open("/dev/null", O_WRONLY);
+     if (nullfd < 0) {
+         close(saved);
+-        return;
++        return -1;
+     }
+     dup2(nullfd, STDOUT_FILENO);
+-    (void) system(command);
++    int result = system(command);
+     dup2(saved, STDOUT_FILENO);
+     close(saved);
+     close(nullfd);
++    return result;
+ }
+ 
+ /* A string event's value: the first word of its file's first line; 0 when
+diff --git a/src/utils.h b/src/utils.h
+index 1953e46..3772019 100644
+--- a/src/utils.h
++++ b/src/utils.h
+@@ -102,7 +102,7 @@ int get_ip6_address_info(char *link_local, size_t ll_len, int *ll_prefix, char *
+ int get_mac_address(char *address, char *name);
+ int get_persistent_mac(char *address, size_t len);
+ int gen_uuid_v5(const char *name, char *uuid_out);
+-void run_command_silent(const char *command);
++int run_command_silent(const char *command);
+ int read_event_value(const char *path, char *buf, size_t size);
+ void build_event_sources(char *out, size_t outlen, const event_t *ev);
+ void build_event_source_descriptions(char *out, size_t outlen, const event_t *ev);

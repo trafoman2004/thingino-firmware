@@ -38,7 +38,7 @@ endef
 # Every other build keeps the old single-letter commands from the template.
 ifneq ($(filter y,$(BR2_PACKAGE_THINGINO_MOTORS_WS) $(if $(BR2_PACKAGE_THINGINO_MOTORS_DW9714_ONLY),,$(BR2_PACKAGE_THINGINO_STREAMER_TIMPS))),)
 THINGINO_ONVIF_LEGACY_MOTORS = y
-else ifneq ($(KERNEL_VERSION_7),y)
+else ifneq ($(filter y,$(KERNEL_VERSION_7) $(BR2_PACKAGE_THINGINO_MOTORS_MC510)),y)
 THINGINO_ONVIF_LEGACY_MOTORS = y
 endif
 
@@ -138,5 +138,12 @@ define THINGINO_ONVIF_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(THINGINO_ONVIF_PKGDIR)/files/S97onvif_notify \
 		$(TARGET_DIR)/etc/init.d/S97onvif_notify
 endef
+
+ifeq ($(BR2_PACKAGE_THINGINO_MOTORS_MC510),y)
+define THINGINO_ONVIF_MC510_PATCH
+	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_THINGINO_PATH)/mc510-motors-v2/patches thingino-onvif.patch
+endef
+THINGINO_ONVIF_POST_PATCH_HOOKS += THINGINO_ONVIF_MC510_PATCH
+endif
 
 $(eval $(generic-package))

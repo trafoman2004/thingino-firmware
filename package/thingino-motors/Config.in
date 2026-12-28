@@ -8,6 +8,10 @@ config BR2_PACKAGE_THINGINO_MOTORS
 	help
 	  Userspace programs to manage motor hardware
 
+config BR2_PACKAGE_THINGINO_MOTORS_MC510
+	bool "MC510 TMI8152 vendor backend on Ingenic 3.10"
+	depends on BR2_PACKAGE_SPI_TMI8152 && !KERNEL_VERSION_7 && !KERNEL_VERSION_4
+
 config BR2_PACKAGE_THINGINO_MOTORS_BACKEND_GPIO
 	bool "gpio backend (user-space steppers)"
 	depends on KERNEL_VERSION_7
@@ -21,7 +25,7 @@ config BR2_PACKAGE_THINGINO_MOTORS_BACKEND_GPIO
 
 config BR2_PACKAGE_THINGINO_MOTORS_BACKEND_VENDOR
 	bool "vendor backend (/dev/motor kernel module)"
-	depends on KERNEL_VERSION_7
+	depends on KERNEL_VERSION_7 || BR2_PACKAGE_THINGINO_MOTORS_MC510
 	default y if BR2_PACKAGE_GC6153_MOTOR || BR2_PACKAGE_SPI_TMI8152 || BR2_THINGINO_MOTORS_SPI
 	help
 	  Talks to a chip module that fakes the SDK /dev/motor ioctl ABI.
@@ -52,6 +56,7 @@ config BR2_PACKAGE_THINGINO_MOTORS_DW9714_ONLY
 
 config BR2_PACKAGE_THINGINO_MOTORS_WS
 	bool "WebSocket PTZ control path"
+	depends on !BR2_PACKAGE_THINGINO_MOTORS_MC510
 	depends on BR2_PACKAGE_THINGINO_MOTORS
 	depends on !BR2_PACKAGE_THINGINO_MOTORS_DW9714_ONLY
 	depends on BR2_TOOLCHAIN_HAS_THREADS

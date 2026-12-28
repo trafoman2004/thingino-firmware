@@ -191,6 +191,9 @@ else
 # SFC (SPI flash) firmware image
 $(FIRMWARE_BIN_FULL): $(U_BOOT_BIN) $(UB_ENV_BIN) $(DATA_BIN) $(KERNEL_BIN) $(ROOTFS_BIN)
 	@$(TEAL) "$@"
+ifeq ($(CAMERA),mercusys_mc510_t23n_sc3332_wq9001)
+	@test $(U_BOOT_BIN_SIZE) -le $(UB_ENV_OFFSET) && test $(UB_ENV_BIN_SIZE) -eq 32768 || { echo "MC510: boot/env overlap or wrong env size"; exit 1; }
+endif
 	# create a blank slab
 	dd if=/dev/zero bs=8M skip=0 count=1 status=none | tr '\000' '\377' > $@
 	# add bootloader partition
@@ -361,7 +364,7 @@ endif
 $(UB_ENV_BIN): $(U_BOOT_ENV_TXT)
 	@$(TEAL) "$@"
 	# size must match U-Boot CONFIG_ENV_SIZE (configs/uboot/layout/sfcnor.config)
-	$(HOST_DIR)/bin/mkenvimage -s $(UB_ENV_PARTITION_SIZE) -o $@ $(U_BOOT_ENV_TXT)
+	$(HOST_DIR)/bin/mkenvimage -s $(if $(filter mercusys_mc510_t23n_sc3332_wq9001,$(CAMERA)),32768,$(UB_ENV_PARTITION_SIZE)) -o $@ $(U_BOOT_ENV_TXT)
 
 build-all:
 	@$(TEAL) "$@"
