@@ -97,3 +97,17 @@ O arquivo público mc510-profile-test consultado identificou-se como Ciao add644
 Ajustei o fragmento U-Boot, mkenvimage e fw_env.config em conjunto para o ambiente de 32 KiB. A verificação da imagem exige CRC válido, áreas livres preenchidas com FF, conteúdo e limites de cada componente e tamanho total de 8.388.608 bytes.
 
 A compilação local completa parou no proxy ao obter Python 3.14.10. Em compilação separada, o kernel T23 genérico com SPI produziu uImage de 1.239.469 bytes e os dois módulos com vermagic 3.10.14__isvp_pike_1.0__, sem importações ausentes em Module.symvers. Essa medição não representa o kernel final do perfil. Os três ELF locais, de 68.028, 70.728 e 351.228 bytes, passaram na verificação de MIPS32r2 little-endian, o32, hard float duplo e uClibc da referência.
+
+## Compilação integrada no GitHub Actions
+
+A primeira [execução](https://github.com/trafoman2004/thingino-firmware/actions/runs/52198567947) produziu a imagem de 8 MiB e passou nas verificações de NOR, CRC, perfil, módulos e ELF. A compilação do simulador na etapa de verificação falhou pela expansão de caminho do cabeçalho. A correção separa a opção -I do caminho. Os valores abaixo são da primeira montagem. Para a revisão entregue prevalecem as medições de verification.log do respectivo commit.
+
+| Componente | Bytes medidos | Reserva em bytes |
+|---|---:|---:|
+| U-Boot | 284.309 | 327.680 |
+| Ambiente | 32.768 | 65.536 |
+| Kernel | 1.464.199 | 1.638.400 |
+| SquashFS | 5.365.760 | 5.373.952 |
+| JFFS2 | 917.504 | 917.504 |
+
+O espaço de dados começa em 0x720000. Os 896 KiB de JFFS2 incluem estrutura e dados iniciais. Verifique a capacidade livre real após montar o sistema com `df -k`. A folga de uma partição não pode ser somada ao espaço gravável de outra.

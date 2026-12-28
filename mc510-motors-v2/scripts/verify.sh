@@ -18,7 +18,7 @@ cp "$(dirname "$(find "$out"/build/linux-* -path '*/include/config/kernel.releas
 cp "$out/build/uboot-2026.10/.config" dist/config/uboot.config
 python3 "$base/tests/elf.py" "$root" dist
 cp dist/{motors,motors-daemon,onvif.cgi} "$tmp/"
-"$out/host/bin/mipsel-linux-gcc" -shared -fPIC -I"$out"/build/spi-tmi8152-* "$base/tests/driver.c" -o "$tmp/mock.so"
+"$out/host/bin/mipsel-linux-gcc" -shared -fPIC -I "$out"/build/spi-tmi8152-* "$base/tests/driver.c" -o "$tmp/mock.so"
 python3 "$base/tests/exercise.py" "$tmp" "$root/etc/thingino.json" "$root"
 python3 "$base/tests/soap.py" "$tmp" "$root" "$root/var/www/onvif" "$root/etc/thingino.json" "$root/usr/sbin/ptz_presets"
 cp "$full" dist/
