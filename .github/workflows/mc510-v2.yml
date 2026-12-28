@@ -1,0 +1,50 @@
+name: MC510 Motors V2
+on:
+  push:
+    branches: [mc510-motors-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/themactep/thingino-builder-image:latest
+      options: --user root --volume /var/run/docker.sock:/var/run/docker.sock
+    defaults:
+      run:
+        shell: bash
+    env:
+      CAMERA: mercusys_mc510_t23n_sc3332_wq9001
+      WORKFLOW: 1
+      PRISTINE: 1
+      FORCE_UNSAFE_CONFIGURE: 1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Buildroot
+        run: |
+          set -eo pipefail
+          git config --global --add safe.directory '*'
+          mkdir -p logs
+          if ! command -v docker; then apt-get update && apt-get install -y docker-cli; fi
+          if id=$(docker create ghcr.io/themactep/thingino-dl:latest); then
+            docker cp "$id:/dl" "$PWD/dl"
+            docker rm "$id"
+          fi
+          make fast 2>&1 | tee logs/build.log
+      - name: Verify and collect
+        run: bash mc510-motors-v2/scripts/verify.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ github.sha }}
+          path: logs/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MC510-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
